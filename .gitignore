@@ -1,0 +1,12 @@
+bin/
+obj/
+*.user
+.vs/
+
+# Sortie de l'installeur Inno Setup (gros binaires, publiés via GitHub Releases)
+Output/
+
+# Bases de données locales SQLite (données personnelles)
+*.db
+*.sqlite
+*.sqlite3

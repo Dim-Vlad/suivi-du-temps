@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Suivi du temps — Télécharger</title>
+<style>
+  :root{
+    --bg:#0f1115; --card:#191c23; --border:#2a2f3a;
+    --text:#e8eaed; --muted:#9aa3b2; --accent:#4f8cff; --accent-d:#3b74e0;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; font-family:"Segoe UI",system-ui,sans-serif;
+    background:var(--bg); color:var(--text); line-height:1.6;
+  }
+  .wrap{max-width:720px; margin:0 auto; padding:48px 24px 64px}
+  header{text-align:center; margin-bottom:40px}
+  .logo{
+    width:72px;height:72px;border-radius:18px;margin:0 auto 18px;
+    background:linear-gradient(135deg,var(--accent),#7aa7ff);
+    display:flex;align-items:center;justify-content:center;font-size:36px;
+  }
+  h1{font-size:30px;margin:0 0 6px}
+  .sub{color:var(--muted);margin:0;font-size:16px}
+  .card{
+    background:var(--card);border:1px solid var(--border);border-radius:14px;
+    padding:28px;margin:22px 0;
+  }
+  .dl{display:flex;flex-direction:column;align-items:center;gap:14px}
+  .btn{
+    display:inline-block;background:var(--accent);color:#fff;text-decoration:none;
+    font-weight:600;font-size:17px;padding:15px 34px;border-radius:10px;
+    transition:background .15s;
+  }
+  .btn:hover{background:var(--accent-d)}
+  .btn small{display:block;font-weight:400;font-size:12px;opacity:.85;margin-top:2px}
+  .btn.ghost{background:transparent;border:1px solid var(--border);color:var(--text)}
+  .btn.ghost:hover{background:#20242d}
+  .meta{color:var(--muted);font-size:13px;margin-top:4px}
+  h2{font-size:18px;margin:0 0 12px}
+  .warn{border-left:3px solid #e0a63b;background:#231f14}
+  ol,ul{margin:8px 0 0;padding-left:20px}
+  li{margin:6px 0}
+  code{background:#000;padding:2px 7px;border-radius:5px;font-size:13px}
+  footer{text-align:center;color:var(--muted);font-size:13px;margin-top:40px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media(max-width:520px){.grid{grid-template-columns:1fr}}
+  .feat{font-size:14px}
+  .feat b{color:var(--text)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="logo">⏱️</div>
+    <h1>Suivi du temps</h1>
+    <p class="sub">Suivi du temps de travail &amp; facturation électronique (Factur-X)</p>
+  </header>
+
+  <div class="card dl">
+    <!-- Remplacez le href ci-dessous par le lien réel de votre fichier -->
+    <a class="btn" href="SuiviTemps-Setup-1.0.0.exe" download>
+      Télécharger pour Windows
+      <small>Installeur · version 1.0.0 · 64 bits</small>
+    </a>
+    <a class="btn ghost" href="SuiviTemps.exe" download>Version portable (sans installation)</a>
+    <p class="meta">Windows 10 / 11 · aucune installation de .NET requise</p>
+  </div>
+
+  <div class="card warn">
+    <h2>⚠️ Au premier lancement</h2>
+    <p>Windows affichera peut-être <em>« Windows a protégé votre ordinateur »</em>.
+       C'est normal : l'application n'est pas signée par un éditeur commercial,
+       mais elle est sans danger.</p>
+    <ol>
+      <li>Cliquez sur <b>Informations complémentaires</b></li>
+      <li>Puis sur <b>Exécuter quand même</b></li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <h2>Installation</h2>
+    <ul>
+      <li>Aucun droit administrateur nécessaire (installation pour votre compte).</li>
+      <li>Vos données restent sur votre ordinateur, dans <code>%APPDATA%\SuiviTemps</code>.</li>
+      <li>Fonctionne hors ligne, sans aucun compte à créer.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>Fonctionnalités</h2>
+    <div class="grid">
+      <div class="feat"><b>⏱️ Suivi du temps</b><br>Démarrage/arrêt, raccourci clavier global, démarrage auto.</div>
+      <div class="feat"><b>🧾 Facturation</b><br>Factures PDF avec votre logo et vos coordonnées.</div>
+      <div class="feat"><b>📄 Factur-X</b><br>Factures électroniques conformes (profil MINIMUM).</div>
+      <div class="feat"><b>💾 Sauvegarde</b><br>Export / import de votre base en un clic.</div>
+    </div>
+  </div>
+
+  <footer>
+    Suivi du temps · version 1.0.0 — <a href="https://dg-dev.pro/" style="color:var(--accent);text-decoration:none">dg-dev.pro</a>
+  </footer>
+
+</div>
+</body>
+</html>

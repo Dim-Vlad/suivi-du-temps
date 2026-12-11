@@ -1,0 +1,77 @@
+===========================================
+   SUIVI DU TEMPS  —  version 1.0.0
+===========================================
+
+Application Windows de suivi du temps de travail et de facturation
+(avec factures electroniques Factur-X).
+
+
+-------------------------------------------
+INSTALLATION
+-------------------------------------------
+
+1. Double-cliquez sur « SuiviTemps-Setup-1.0.0.exe ».
+
+2. Au premier lancement, Windows peut afficher un ecran bleu :
+   « Windows a protege votre ordinateur ».
+   C'est normal : l'application n'est pas signee par un editeur
+   commercial, mais elle est sans danger.
+   -> Cliquez sur « Informations complementaires »
+   -> puis sur « Executer quand meme ».
+
+3. Laissez-vous guider (Suivant, Suivant...).
+   Aucun droit administrateur n'est necessaire : l'application
+   s'installe pour votre compte utilisateur uniquement.
+
+
+-------------------------------------------
+UTILISATION SANS INSTALLATION (portable)
+-------------------------------------------
+
+Vous pouvez aussi utiliser directement le fichier « SuiviTemps.exe »
+sans passer par l'installeur : copiez-le ou vous voulez et
+double-cliquez dessus. Aucun .NET ni aucune installation requise.
+
+
+-------------------------------------------
+OU SONT MES DONNEES ?
+-------------------------------------------
+
+Toutes vos donnees (temps, clients, factures, reglages) sont
+enregistrees dans votre dossier personnel :
+
+   %APPDATA%\SuiviTemps
+
+Elles ne sont PAS stockees dans le dossier d'installation.
+Desinstaller l'application ne supprime donc pas vos donnees.
+
+Sauvegarde / restauration : menu Reglages > Base de donnees.
+
+
+-------------------------------------------
+DESINSTALLATION
+-------------------------------------------
+
+Parametres Windows > Applications > Applications installees
+> « Suivi du temps » > Desinstaller.
+
+(Si vous souhaitez aussi effacer vos donnees, supprimez
+manuellement le dossier %APPDATA%\SuiviTemps.)
+
+
+-------------------------------------------
+CONFIGURATION REQUISE
+-------------------------------------------
+
+- Windows 10 ou 11, 64 bits.
+- Environ 200 Mo d'espace disque.
+- Aucune connexion Internet requise.
+
+
+-------------------------------------------
+SUPPORT
+-------------------------------------------
+
+Contact : https://dg-dev.pro/
+
+Merci d'utiliser Suivi du temps !

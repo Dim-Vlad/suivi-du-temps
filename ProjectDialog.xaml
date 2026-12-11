@@ -1,0 +1,198 @@
+<Window x:Class="TimeTracker.ProjectDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Projet" Width="780" SizeToContent="Height" MinHeight="420"
+        Icon="app.ico"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        Background="{DynamicResource Bg}"
+        FontFamily="Segoe UI">
+    <Window.Resources>
+        <Style x:Key="SectionCard" TargetType="Border">
+            <Setter Property="BorderBrush" Value="{DynamicResource Border}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="16"/>
+            <Setter Property="Background" Value="{DynamicResource Surface}"/>
+        </Style>
+    </Window.Resources>
+    <DockPanel Margin="24">
+        <TextBlock x:Name="DialogTitle" DockPanel.Dock="Top" Text="Nouveau projet" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,18"/>
+
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+            <Button Content="Annuler" Click="Cancel_Click" Width="100"/>
+            <Button Content="Enregistrer" Click="Save_Click" Style="{StaticResource AccentButton}" Width="120" Margin="10,0,0,0"/>
+        </StackPanel>
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="20"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Colonne gauche : détails + suivi automatique -->
+            <StackPanel Grid.Column="0">
+        <Border Style="{StaticResource SectionCard}" Margin="0,0,0,16">
+        <StackPanel>
+        <TextBlock Text="Détails du projet" FontWeight="SemiBold" Foreground="{DynamicResource Text}" Margin="0,0,0,12"/>
+
+        <TextBlock Text="Nom du projet" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
+        <TextBox x:Name="NameBox" Margin="0,0,0,16"/>
+
+        <Grid Margin="0,0,0,16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="16"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+                <TextBlock Text="Taux horaire (€/h)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
+                <Grid>
+                    <TextBox x:Name="RateBox"/>
+                    <TextBlock Text="vide = non défini" Foreground="{DynamicResource TextMuted}"
+                               IsHitTestVisible="False" VerticalAlignment="Center" Margin="11,0,0,0" FontSize="13">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Text, ElementName=RateBox}" Value="">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+                <TextBlock Text="Budget d'heures (optionnel)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
+                <Grid>
+                    <TextBox x:Name="BudgetBox"/>
+                    <TextBlock Text="ex. 40" Foreground="{DynamicResource TextMuted}"
+                               IsHitTestVisible="False" VerticalAlignment="Center" Margin="11,0,0,0" FontSize="13">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Text, ElementName=BudgetBox}" Value="">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+            </StackPanel>
+        </Grid>
+
+        <StackPanel Margin="0,0,0,16" HorizontalAlignment="Left" Width="248">
+            <TextBlock Text="Budget financier (€, optionnel)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
+            <Grid>
+                <TextBox x:Name="BudgetAmountBox"/>
+                <TextBlock Text="ex. 2000" Foreground="{DynamicResource TextMuted}"
+                           IsHitTestVisible="False" VerticalAlignment="Center" Margin="11,0,0,0" FontSize="13">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Text, ElementName=BudgetAmountBox}" Value="">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
+        </StackPanel>
+
+        <TextBlock Text="Arrondi facturable" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
+        <!-- Par défaut : arrondi au quart d'heure (choix modifiable). -->
+        <ComboBox x:Name="RoundingBox" Margin="0,0,0,16" SelectedIndex="1">
+            <ComboBoxItem Content="Aucun (temps réel)" Tag="0"/>
+            <ComboBoxItem Content="Au quart d'heure (15 min)" Tag="15"/>
+            <ComboBoxItem Content="À la demi-heure (30 min)" Tag="30"/>
+            <ComboBoxItem Content="À l'heure (60 min)" Tag="60"/>
+        </ComboBox>
+        </StackPanel>
+        </Border>
+
+        <Border Style="{StaticResource SectionCard}">
+        <StackPanel>
+        <TextBlock Text="Suivi automatique (optionnel)" FontWeight="SemiBold" Foreground="{DynamicResource Text}" Margin="0,0,0,12"/>
+
+        <TextBlock Text="Processus de la fenêtre active" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
+        <Grid Margin="0,0,0,4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="ProcBox" Grid.Column="0"/>
+            <Button Grid.Column="1" Content="Parcourir…" Click="Browse_Click" Margin="8,0,0,0"/>
+        </Grid>
+        <TextBlock Text="Un ou plusieurs noms sans « .exe », séparés par « ; ». Ex. : Code;devenv;chrome"
+                   Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,14"/>
+
+        <TextBlock Text="Titre de fenêtre contient (optionnel)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
+        <TextBox x:Name="TitleBox" Margin="0,0,0,4"/>
+        <TextBlock Text="Si renseigné, le titre de la fenêtre active doit contenir ce texte (combiné en ET avec le processus). Ex. : « MonClient »"
+                   Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap"/>
+        </StackPanel>
+        </Border>
+            </StackPanel>
+
+            <!-- Colonne droite : client facturé -->
+            <StackPanel Grid.Column="2">
+        <Border Style="{StaticResource SectionCard}" VerticalAlignment="Top">
+        <StackPanel>
+        <TextBlock Text="Client facturé (apparaît sur la facture)" FontWeight="SemiBold" Foreground="{DynamicResource Text}" Margin="0,0,0,12"/>
+
+        <TextBlock Text="Nom du client (entreprise ou personne)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
+        <TextBox x:Name="ClientNameBox" Margin="0,0,0,12"/>
+
+        <TextBlock Text="Adresse" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
+        <TextBox x:Name="ClientAddressBox" Margin="0,0,0,12" AcceptsReturn="True" TextWrapping="Wrap"
+                 MinHeight="56" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"/>
+
+        <Grid Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="16"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+                <TextBlock Text="SIRET (optionnel)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
+                <TextBox x:Name="ClientSiretBox"/>
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+                <TextBlock Text="N° TVA (optionnel)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
+                <TextBox x:Name="ClientVatBox"/>
+            </StackPanel>
+        </Grid>
+
+        <TextBlock Text="E-mail (optionnel)" Style="{StaticResource Muted}" Margin="0,0,0,12"/>
+        <TextBox x:Name="ClientEmailBox" Margin="0,0,0,12"/>
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="16"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+                <TextBlock Text="N° de commande / réf. client (optionnel)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
+                <TextBox x:Name="OrderRefBox"/>
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+                <TextBlock Text="Référence devis (optionnel)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
+                <TextBox x:Name="QuoteRefBox"/>
+            </StackPanel>
+        </Grid>
+        <TextBlock Text="Ces références, si renseignées, apparaissent sur la facture (et le n° de commande dans le fichier Factur-X)."
+                   Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0"/>
+        </StackPanel>
+        </Border>
+            </StackPanel>
+        </Grid>
+    </DockPanel>
+</Window>

@@ -1,0 +1,175 @@
+using System.Globalization;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using Microsoft.Win32;
+using TimeTracker.Models;
+using TimeTracker.Services;
+
+namespace TimeTracker;
+
+public partial class ProjectDialog : Window
+{
+    public string ProjectName { get; private set; } = "";
+    public decimal Rate { get; private set; }
+    public string? AutoProcesses { get; private set; }
+    public string? AutoTitle { get; private set; }
+    public double? BudgetHours { get; private set; }
+    public decimal? BudgetAmount { get; private set; }
+    public int RoundingMinutes { get; private set; }
+    public string? ClientName { get; private set; }
+    public string? ClientAddress { get; private set; }
+    public string? ClientSiret { get; private set; }
+    public string? ClientVat { get; private set; }
+    public string? ClientEmail { get; private set; }
+    public string? OrderRef { get; private set; }
+    public string? QuoteRef { get; private set; }
+
+    public ProjectDialog()
+    {
+        InitializeComponent();
+        SourceInitialized += (_, _) => TitleBar.ApplyDark(this); // barre de titre assortie au fond
+        NameBox.Focus();
+    }
+
+    public ProjectDialog(Project existing) : this()
+    {
+        DialogTitle.Text = "Modifier le projet";
+        NameBox.Text = existing.Name;
+        RateBox.Text = existing.HourlyRate > 0
+            ? existing.HourlyRate.ToString("0.##", CultureInfo.CurrentCulture)
+            : "";
+        BudgetBox.Text = existing.BudgetHours is > 0
+            ? existing.BudgetHours.Value.ToString("0.##", CultureInfo.CurrentCulture)
+            : "";
+        BudgetAmountBox.Text = existing.BudgetAmount is > 0
+            ? existing.BudgetAmount.Value.ToString("0.##", CultureInfo.CurrentCulture)
+            : "";
+        ProcBox.Text = existing.AutoProcesses ?? "";
+        TitleBox.Text = existing.AutoTitle ?? "";
+        ClientNameBox.Text = existing.ClientName ?? "";
+        ClientAddressBox.Text = existing.ClientAddress ?? "";
+        ClientSiretBox.Text = existing.ClientSiret ?? "";
+        ClientVatBox.Text = existing.ClientVat ?? "";
+        ClientEmailBox.Text = existing.ClientEmail ?? "";
+        OrderRefBox.Text = existing.OrderRef ?? "";
+        QuoteRefBox.Text = existing.QuoteRef ?? "";
+        SelectRounding(existing.RoundingMinutes);
+    }
+
+    private void SelectRounding(int minutes)
+    {
+        foreach (ComboBoxItem item in RoundingBox.Items)
+        {
+            if (item.Tag is string tag && int.TryParse(tag, out var m) && m == minutes)
+            {
+                RoundingBox.SelectedItem = item;
+                return;
+            }
+        }
+        RoundingBox.SelectedIndex = 0;
+    }
+
+    private void Save_Click(object sender, RoutedEventArgs e)
+    {
+        var name = NameBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            Warn("Le nom du projet est obligatoire.");
+            return;
+        }
+
+        // Taux optionnel : champ vide = non défini (0).
+        var rateText = RateBox.Text.Trim().Replace(',', '.');
+        decimal rate = 0;
+        if (rateText.Length > 0 &&
+            (!decimal.TryParse(rateText, NumberStyles.Any, CultureInfo.InvariantCulture, out rate) || rate < 0))
+        {
+            Warn("Taux horaire invalide (ex. 45 ou 45,50), ou laisse le champ vide.");
+            return;
+        }
+
+        // Budget optionnel.
+        var budgetText = BudgetBox.Text.Trim().Replace(',', '.');
+        double? budget = null;
+        if (budgetText.Length > 0)
+        {
+            if (!double.TryParse(budgetText, NumberStyles.Any, CultureInfo.InvariantCulture, out var b) || b <= 0)
+            {
+                Warn("Budget d'heures invalide (ex. 40), ou laisse le champ vide.");
+                return;
+            }
+            budget = b;
+        }
+
+        // Budget financier optionnel.
+        var budgetAmountText = BudgetAmountBox.Text.Trim().Replace(',', '.');
+        decimal? budgetAmount = null;
+        if (budgetAmountText.Length > 0)
+        {
+            if (!decimal.TryParse(budgetAmountText, NumberStyles.Any, CultureInfo.InvariantCulture, out var ba) || ba <= 0)
+            {
+                Warn("Budget financier invalide (ex. 2000), ou laisse le champ vide.");
+                return;
+            }
+            budgetAmount = ba;
+        }
+
+        ProjectName = name;
+        Rate = rate;
+        BudgetHours = budget;
+        BudgetAmount = budgetAmount;
+
+        // Processus : nettoie la liste (retire « .exe », espaces superflus).
+        var procs = ProcBox.Text
+            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(p => p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? p[..^4] : p)
+            .Where(p => p.Length > 0);
+        var joined = string.Join(";", procs);
+        AutoProcesses = string.IsNullOrWhiteSpace(joined) ? null : joined;
+
+        var title = TitleBox.Text.Trim();
+        AutoTitle = string.IsNullOrWhiteSpace(title) ? null : title;
+
+        RoundingMinutes = (RoundingBox.SelectedItem is ComboBoxItem it && it.Tag is string t && int.TryParse(t, out var rm)) ? rm : 0;
+
+        ClientName = Nullify(ClientNameBox.Text);
+        ClientAddress = Nullify(ClientAddressBox.Text);
+        ClientSiret = Nullify(ClientSiretBox.Text);
+        ClientVat = Nullify(ClientVatBox.Text);
+        ClientEmail = Nullify(ClientEmailBox.Text);
+        OrderRef = Nullify(OrderRefBox.Text);
+        QuoteRef = Nullify(QuoteRefBox.Text);
+
+        DialogResult = true;
+    }
+
+    private void Browse_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = "Choisir l'exécutable à suivre",
+            Filter = "Exécutables (*.exe)|*.exe|Tous les fichiers (*.*)|*.*",
+            CheckFileExists = true,
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)
+        };
+        if (dlg.ShowDialog(this) == true)
+        {
+            var proc = Path.GetFileNameWithoutExtension(dlg.FileName);
+            // Ajoute à la liste existante (sans doublon).
+            var existing = ProcBox.Text
+                .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .ToList();
+            if (!existing.Any(p => string.Equals(p, proc, StringComparison.OrdinalIgnoreCase)))
+                existing.Add(proc);
+            ProcBox.Text = string.Join(";", existing);
+        }
+    }
+
+    private void Cancel_Click(object sender, RoutedEventArgs e) => DialogResult = false;
+
+    private static string? Nullify(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
+
+    private static void Warn(string msg) =>
+        MessageBox.Show(msg, "Projet", MessageBoxButton.OK, MessageBoxImage.Warning);
+}
