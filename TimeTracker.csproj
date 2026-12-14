@@ -20,10 +20,10 @@
     <Version>1.1.0</Version>
     <FileVersion>1.1.0.0</FileVersion>
     <AssemblyVersion>1.1.0.0</AssemblyVersion>
-    <Product>Suivi du temps</Product>
+    <Product>DG-Dev Gestion</Product>
     <Company>DG-Dev</Company>
     <Authors>DG-Dev</Authors>
-    <Description>Suivi du temps de travail, devis et facturation.</Description>
+    <Description>Gestion de l'EI DG-Dev : suivi du temps, devis et facturation.</Description>
     <Copyright>© 2026 DG-Dev</Copyright>
     <!-- N'embarque que les ressources françaises (évite des dizaines de dossiers de langues). -->
     <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>

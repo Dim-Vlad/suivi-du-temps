@@ -1,6 +1,6 @@
 /* =====================================================================
    Lecteur SQLite minimal, en lecture seule, sans dépendance.
-   Sert à lire la base de « Suivi de temps » (%APPDATA%\SuiviTemps\suivitemps.db)
+   Sert à lire la base de « DG-Dev Gestion » (%APPDATA%\SuiviTemps\suivitemps.db)
    directement dans le navigateur, sans rien modifier.
    Gère : pages de table (feuilles + nœuds internes), pages de débordement,
    enregistrements (tous types SQLite), colonnes ajoutées par ALTER TABLE.

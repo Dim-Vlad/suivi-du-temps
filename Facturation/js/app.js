@@ -1,10 +1,10 @@
 /* =====================================================================
    Facturation DG-Dev
    Devis, factures et avoirs pour l'EI DG-Dev, avec import des heures
-   depuis « Suivi de temps ».
+   depuis « DG-Dev Gestion ».
    Deux modes :
-   - intégré à Suivi de temps (fenêtre Facturation, WebView2) : données
-     enregistrées dans la base de Suivi de temps, heures lues en direct ;
+   - intégré à DG-Dev Gestion (fenêtre Facturation, WebView2) : données
+     enregistrées dans la base de DG-Dev Gestion, heures lues en direct ;
    - autonome (navigateur) : localStorage + lecture seule de suivitemps.db.
    Dans les deux cas : sauvegarde/restauration JSON.
    ===================================================================== */
@@ -46,7 +46,7 @@
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
 
-  /* =================== Pont avec Suivi de temps (mode intégré) ===================
+  /* =================== Pont avec DG-Dev Gestion (mode intégré) ===================
      La page envoie {id, method, params} ; la fenêtre répond {id, result} ou {id, error}. */
   const HOST = window.chrome && window.chrome.webview ? window.chrome.webview : null;
   const EMBEDDED = !!HOST;
@@ -62,7 +62,7 @@
     document.documentElement.classList.add("embedded");
   }
   function rpc(method, params) {
-    if (!HOST) return Promise.reject(new Error("Disponible uniquement dans Suivi de temps"));
+    if (!HOST) return Promise.reject(new Error("Disponible uniquement dans DG-Dev Gestion"));
     return new Promise((resolve, reject) => {
       const id = ++rpcSeq;
       rpcWait.set(id, { resolve, reject });
@@ -127,11 +127,11 @@
       return raw ? normalize(JSON.parse(raw)) : defaults();
     } catch (e) { console.error(e); return defaults(); }
   }
-  // En mode intégré, les données arrivent de Suivi de temps au démarrage (voir en bas du fichier).
+  // En mode intégré, les données arrivent de DG-Dev Gestion au démarrage (voir en bas du fichier).
   let store = EMBEDDED ? defaults() : load();
   let storeReady = !EMBEDDED;
 
-  /* Ce que Suivi de temps enregistre : les données, plus les sessions reprises sur
+  /* Ce que DG-Dev Gestion enregistre : les données, plus les sessions reprises sur
      une facture (numéro, ou « brouillon ») pour son récap « déjà facturé / à facturer ». */
   function hostPayload() {
     const sessions = {};
@@ -197,7 +197,7 @@
   function emetteurOf(doc) { return doc.emetteur || store.emetteur; }
   function docTitle(doc) { return TYPES[doc.type].label + (doc.numero ? " " + doc.numero : " (brouillon)"); }
 
-  /* Sessions de Suivi de temps déjà reprises dans un document (hors document exclu). */
+  /* Sessions de DG-Dev Gestion déjà reprises dans un document (hors document exclu). */
   function reservedSessions(exceptDocId) {
     const set = new Set();
     store.docs.forEach((d) => { if (d.id !== exceptDocId && d.type === "facture") (d.sessions || []).forEach((s) => set.add(s)); });
@@ -249,7 +249,7 @@
 
   /* =================== Tableau de bord =================== */
   let dashYear = new Date().getFullYear();
-  let importProject = null; // projet à présélectionner dans l'import (bouton de Suivi de temps)
+  let importProject = null; // projet à présélectionner dans l'import (bouton de DG-Dev Gestion)
   let pendingImport = null; // ouvre l'import une fois l'éditeur affiché
   let autoDraft = null;     // brouillon créé pour cet import, retiré s'il reste vide
   function renderDashboard() {
@@ -276,7 +276,7 @@
         <h2>Tableau de bord</h2>
         <select id="dashYear" style="width:auto">${[...years].sort().reverse().map((yy) => `<option ${yy === y ? "selected" : ""}>${yy}</option>`).join("")}</select>
         <div class="spacer"></div>
-        <button class="btn" id="dashImport">⏱ Facturer des heures de Suivi de temps</button>
+        <button class="btn" id="dashImport">⏱ Facturer des heures suivies</button>
       </div>
       ${!e.siret ? `<div class="notice warn" style="margin-bottom:14px">Votre SIRET n'est pas renseigné : il est obligatoire sur les factures. <a href="#/reglages">Compléter les réglages</a>.</div>` : ""}
       ${backupOld ? `<div class="notice warn" style="margin-bottom:14px">Vos données ne sont stockées que dans ce navigateur. ${store.lastBackup ? "Dernière sauvegarde le " + frDate(store.lastBackup) + "." : "Aucune sauvegarde pour l'instant."} <a href="#/reglages">Faire une sauvegarde</a>.</div>` : ""}
@@ -449,10 +449,10 @@
                 <div id="lines">${doc.lignes.map((l, i) => lineHTML(l, i)).join("")}</div>
                 ${!locked ? `<div class="line-tools">
                   <button class="btn" type="button" data-act="addLine">+ Ligne</button>
-                  ${isF ? `<button class="btn" type="button" data-act="import">⏱ Importer de Suivi de temps</button>` : ""}
+                  ${isF ? `<button class="btn" type="button" data-act="import">⏱ Importer des heures</button>` : ""}
                 </div>
                 ${presta ? `<select id="d_presta"><option value="">＋ Ajouter une prestation du catalogue…</option>${presta}</select>` : ""}
-                ${(doc.sessions || []).length ? `<div class="hint">${doc.sessions.length} session(s) de Suivi de temps rattachée(s). <a href="#" data-act="releaseSessions">Libérer</a></div>` : ""}` : ""}
+                ${(doc.sessions || []).length ? `<div class="hint">${doc.sessions.length} session(s) de suivi du temps rattachée(s). <a href="#" data-act="releaseSessions">Libérer</a></div>` : ""}` : ""}
               </div>
             </div>
 
@@ -732,7 +732,7 @@
     return [docTitle(doc), c.nom].filter(Boolean).join(" - ");
   }
 
-  /* Mode intégré : Suivi de temps enregistre le PDF (A4, sans en-têtes du navigateur) puis l'ouvre. */
+  /* Mode intégré : DG-Dev Gestion enregistre le PDF (A4, sans en-têtes du navigateur) puis l'ouvre. */
   function savePdf(doc) {
     rpc("savePdf", { title: printTitle(doc) })
       .then((path) => { if (path) toast("PDF enregistré"); })
@@ -785,7 +785,7 @@
       <div class="wrap">
         <div class="panel">
           <div class="panel-head">${list.length} client(s)</div>
-          ${list.length ? `<table class="table">${list.map((c) => { const s = stats(c); return `<tr class="click" data-c="${c.id}" ${sel && sel.id === c.id ? 'style="outline:2px solid var(--accent); outline-offset:-2px"' : ""}><td><b>${esc(c.nom)}</b><div class="sub">${esc(clientSummary(c))}</div></td><td class="r num sub">${s.n} doc.<br>${euro(s.total)}</td></tr>`; }).join("")}</table>` : `<div class="empty">Aucun client. Ils sont aussi créés automatiquement lors d'un import depuis Suivi de temps.</div>`}
+          ${list.length ? `<table class="table">${list.map((c) => { const s = stats(c); return `<tr class="click" data-c="${c.id}" ${sel && sel.id === c.id ? 'style="outline:2px solid var(--accent); outline-offset:-2px"' : ""}><td><b>${esc(c.nom)}</b><div class="sub">${esc(clientSummary(c))}</div></td><td class="r num sub">${s.n} doc.<br>${euro(s.total)}</td></tr>`; }).join("")}</table>` : `<div class="empty">Aucun client. Ils sont aussi créés automatiquement lors d'un import d'heures.</div>`}
         </div>
         ${sel || selId === "nouveau" ? `<div class="panel" id="clientPanel">
           <div class="panel-head">${sel ? "Fiche client" : "Nouveau client"}</div>
@@ -878,12 +878,12 @@
             <div class="row2">${f("plafondCA", "Plafond CA micro (€)", e.plafondCA, { type: "number" })}${f("seuilTva", "Seuil franchise TVA (€)", e.seuilTva, { type: "number" })}</div>
             <div class="hint">Valeurs indicatives pour les prestations de services : vérifiez les montants en vigueur.</div>
           </div></div>
-          <div class="panel"><div class="panel-head">Suivi de temps</div><div class="panel-body">
-            <div class="hint">${EMBEDDED ? "Reprendre les coordonnées saisies dans les anciens réglages de facturation de Suivi de temps." : "Reprendre les coordonnées saisies dans les réglages de Suivi de temps (fichier <code>%APPDATA%\\SuiviTemps\\suivitemps.db</code>)."}</div>
-            <button class="btn" id="s_fromTT" type="button" style="align-self:flex-start">⏱ Reprendre depuis Suivi de temps</button>
+          <div class="panel"><div class="panel-head">Suivi du temps</div><div class="panel-body">
+            <div class="hint">${EMBEDDED ? "Reprendre les coordonnées saisies dans les anciens réglages de facturation (version 1.0)." : "Reprendre les coordonnées saisies dans les réglages de DG-Dev Gestion (fichier <code>%APPDATA%\\SuiviTemps\\suivitemps.db</code>)."}</div>
+            <button class="btn" id="s_fromTT" type="button" style="align-self:flex-start">⏱ Reprendre les coordonnées</button>
           </div></div>
           <div class="panel"><div class="panel-head">Sauvegarde</div><div class="panel-body">
-            <div class="hint">${EMBEDDED ? "Les données sont enregistrées dans la base de Suivi de temps : sa sauvegarde (Réglages › Base de données) les inclut. Vous pouvez aussi les exporter seules, en JSON." : "Les données sont enregistrées dans ce navigateur uniquement. Exportez-les régulièrement (et avant de vider le cache du navigateur)."} ${store.lastBackup ? "Dernière sauvegarde : " + frDate(store.lastBackup) + "." : ""}</div>
+            <div class="hint">${EMBEDDED ? "Les données sont enregistrées dans la base de DG-Dev Gestion : sa sauvegarde (Réglages › Base de données) les inclut. Vous pouvez aussi les exporter seules, en JSON." : "Les données sont enregistrées dans ce navigateur uniquement. Exportez-les régulièrement (et avant de vider le cache du navigateur)."} ${store.lastBackup ? "Dernière sauvegarde : " + frDate(store.lastBackup) + "." : ""}</div>
             <div style="display:flex; gap:8px; flex-wrap:wrap">
               <button class="btn btn-primary" id="s_export" type="button">⬇ Exporter une sauvegarde</button>
               <label class="btn" style="margin:0; color:var(--ink)">⬆ Restaurer…<input type="file" id="s_import" accept=".json,application/json" hidden></label>
@@ -922,11 +922,11 @@
     $("#s_fromTT").addEventListener("click", () => pickTT().then((tt) => {
       const s = tt.settings, map = { company: "nom", company_tagline: "tagline", company_address: "adresse", company_siret: "siret", company_vat: "tvaIntra", company_email: "email", company_phone: "tel", company_website: "site", company_iban: "iban", company_bic: "bic", company_insurance: "assurance", company_payment_days: "delaiJours" };
       const changes = Object.keys(map).filter((k) => s[k] && String(s[k]).trim() && String(s[k]).trim() !== String(e[map[k]] || "").trim());
-      if (!changes.length) { toast("Rien de nouveau dans Suivi de temps"); return; }
-      if (!confirm("Remplacer ces champs par les valeurs de Suivi de temps ?\n\n" + changes.map((k) => "• " + map[k] + " : " + String(s[k]).replace(/\r?\n/g, ", ")).join("\n"))) return;
+      if (!changes.length) { toast("Rien de nouveau dans DG-Dev Gestion"); return; }
+      if (!confirm("Remplacer ces champs par les valeurs de DG-Dev Gestion ?\n\n" + changes.map((k) => "• " + map[k] + " : " + String(s[k]).replace(/\r?\n/g, ", ")).join("\n"))) return;
       changes.forEach((k) => { const v = String(s[k]).replace(/\r\n/g, "\n").trim(); e[map[k]] = map[k] === "delaiJours" ? num(v) : v; });
       if (s.company_vat_rate !== undefined) { const r = num(s.company_vat_rate); e.regime = r > 0 ? "tva" : "franchise"; if (r > 0) e.tauxTva = r; }
-      save(true); renderSettings(); toast("Coordonnées reprises depuis Suivi de temps");
+      save(true); renderSettings(); toast("Coordonnées reprises depuis DG-Dev Gestion");
     }).catch(() => {}));
   }
 
@@ -982,7 +982,7 @@
     $("#c_nom").focus();
   }
 
-  /* =================== Suivi de temps =================== */
+  /* =================== DG-Dev Gestion =================== */
   let TT = null; // base chargée pour cette session : { file, projects, tasks, sessions, settings }
 
   function parseUtc(s) {
@@ -994,7 +994,7 @@
   function loadTTFile(file) {
     return file.arrayBuffer().then((buf) => {
       const db = new SQLiteReader(buf);
-      if (!db.hasTable("projects") || !db.hasTable("sessions")) throw new Error("Ce fichier n'est pas une base de Suivi de temps.");
+      if (!db.hasTable("projects") || !db.hasTable("sessions")) throw new Error("Ce fichier n'est pas une base de DG-Dev Gestion.");
       const settings = {};
       if (db.hasTable("settings")) db.all("settings").forEach((r) => { settings[r.key] = r.value; });
       TT = {
@@ -1008,11 +1008,11 @@
     });
   }
 
-  /* Mode intégré : Suivi de temps envoie ses projets, tâches, sessions et réglages. */
+  /* Mode intégré : DG-Dev Gestion envoie ses projets, tâches, sessions et réglages. */
   function loadTTFromHost() {
     return rpc("getTimeData").then((d) => {
       TT = {
-        file: "Suivi de temps", loadedAt: new Date(),
+        file: "DG-Dev Gestion", loadedAt: new Date(),
         projects: d.projects || [], tasks: d.tasks || [],
         sessions: (d.sessions || []).map((s) => Object.assign(s, { start: parseUtc(s.start_utc), end: parseUtc(s.end_utc) })),
         settings: d.settings || {}, logo: d.logo || ""
@@ -1026,16 +1026,16 @@
     if (EMBEDDED) return loadTTFromHost();
     if (TT && !force) return Promise.resolve(TT);
     return new Promise((resolve, reject) => {
-      const m = openModal("Ouvrir la base de Suivi de temps", ttPickerHTML(), `<button class="btn" data-close>Annuler</button>`);
+      const m = openModal("Ouvrir la base de DG-Dev Gestion", ttPickerHTML(), `<button class="btn" data-close>Annuler</button>`);
       $$("[data-close]", m).forEach((b) => b.addEventListener("click", () => reject(new Error("annulé"))));
       bindTTPicker(m, () => { closeModal(); resolve(TT); });
     });
   }
   function ttPickerHTML() {
-    return `<div class="notice">Sélectionnez le fichier <b>suivitemps.db</b> de Suivi de temps. Il se trouve dans :<br><code>%APPDATA%\\SuiviTemps\\suivitemps.db</code><br>
+    return `<div class="notice">Sélectionnez le fichier <b>suivitemps.db</b> de DG-Dev Gestion. Il se trouve dans :<br><code>%APPDATA%\\SuiviTemps\\suivitemps.db</code><br>
       <span class="hint">Astuce : dans la fenêtre d'ouverture, collez <code>%APPDATA%\\SuiviTemps</code> dans la barre d'adresse puis Entrée.</span></div>
       <div><input type="file" id="ttFile" accept=".db,.sqlite,application/octet-stream"></div>
-      <div class="hint">Lecture seule : Suivi de temps n'est jamais modifié. Les sessions importées sont mémorisées ici pour ne pas être facturées deux fois.</div>
+      <div class="hint">Lecture seule : DG-Dev Gestion n'est jamais modifié. Les sessions importées sont mémorisées ici pour ne pas être facturées deux fois.</div>
       <div id="ttErr"></div>`;
   }
   function bindTTPicker(root, onOk) {
@@ -1050,11 +1050,11 @@
     if (EMBEDDED && !fresh) {
       loadTTFromHost()
         .then(() => openImportModal(doc, true))
-        .catch((e) => toast("⚠ Lecture de Suivi de temps impossible : " + e.message, 5000));
+        .catch((e) => toast("⚠ Lecture de DG-Dev Gestion impossible : " + e.message, 5000));
       return;
     }
     if (!TT) {
-      const m = openModal("Importer des heures de Suivi de temps", ttPickerHTML(), `<button class="btn" data-close>Annuler</button>`);
+      const m = openModal("Importer des heures suivies", ttPickerHTML(), `<button class="btn" data-close>Annuler</button>`);
       bindTTPicker(m, () => openImportModal(doc));
       return;
     }
@@ -1072,16 +1072,16 @@
     opt.projectId = guess ? guess.p.id : "";
 
     const body = `
-      <div class="notice">${EMBEDDED ? "Heures de Suivi de temps (lues" : "Base : <b>" + esc(TT.file) + "</b> (chargée"} à ${TT.loadedAt.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}) — <a href="#" id="ttReload">recharger</a></div>
+      <div class="notice">${EMBEDDED ? "Heures suivies (lues" : "Base : <b>" + esc(TT.file) + "</b> (chargée"} à ${TT.loadedAt.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}) — <a href="#" id="ttReload">recharger</a></div>
       <div><label for="ttProj">Projet</label><select id="ttProj">${projStats.map((x) => `<option value="${x.p.id}" ${x.p.id === opt.projectId ? "selected" : ""}>${esc(x.p.name)}${x.p.client_name ? " — " + esc(x.p.client_name) : ""} · ${x.n ? fmtHours(x.h) + " à facturer" : "rien à facturer"}</option>`).join("")}</select></div>
       <div class="row3">
         <div><label for="ttDu">Du</label><input id="ttDu" type="date"></div>
         <div><label for="ttAu">Au</label><input id="ttAu" type="date"></div>
         <div><label for="ttGroup">Regrouper</label><select id="ttGroup"><option value="tache">Une ligne par tâche</option><option value="unique">Une seule ligne</option><option value="jour">Une ligne par jour</option><option value="mois">Une ligne par mois</option></select></div>
       </div>
-      <label class="check"><input type="checkbox" id="ttBilled"> Inclure les sessions déjà facturées (ici ou dans Suivi de temps), par exemple pour refacturer après un avoir</label>
+      <label class="check"><input type="checkbox" id="ttBilled"> Inclure les sessions déjà facturées (ici ou dans l’ancienne facturation), par exemple pour refacturer après un avoir</label>
       <div id="ttPreview"></div>`;
-    const m = openModal("Importer des heures de Suivi de temps", body, `<button class="btn" data-close>Annuler</button><button class="btn btn-primary" id="ttAdd" disabled>Ajouter</button>`);
+    const m = openModal("Importer des heures suivies", body, `<button class="btn" data-close>Annuler</button><button class="btn btn-primary" id="ttAdd" disabled>Ajouter</button>`);
     $("#ttReload", m).addEventListener("click", (ev) => { ev.preventDefault(); TT = null; openImportModal(doc); });
 
     const available = () => TT.sessions.filter((s) => s.project_id === +opt.projectId && s.end && (opt.includeBilled || (s.invoice_id == null && !reserved.has(s.id))) && !(doc.sessions || []).includes(s.id));
@@ -1101,11 +1101,11 @@
       const real = ss.reduce((a, s) => a + (s.end - s.start) / 36e5, 0);
       const billed = built.lines.reduce((a, l) => a + l.qte, 0);
       prev.innerHTML = `
-        ${!rateOf(p) ? `<div class="notice warn">Ce projet n'a pas de taux horaire dans Suivi de temps : le prix unitaire sera à saisir.</div>` : ""}
+        ${!rateOf(p) ? `<div class="notice warn">Ce projet n'a pas de taux horaire dans DG-Dev Gestion : le prix unitaire sera à saisir.</div>` : ""}
         <table class="table"><thead><tr><th>Ligne</th><th class="r">Heures</th><th class="r">Montant</th></tr></thead><tbody>
         ${built.lines.map((l) => `<tr><td>${esc(l.desc)}<div class="sub">${esc(l.detail)}</div></td><td class="r num">${fmtQte(l.qte)} h</td><td class="r num">${euro(lineAmount(l))}</td></tr>`).join("")}
         </tbody></table>
-        <div class="hint">${ss.length} session(s) · ${fmtHours(real)} réelles → ${fmtQte(billed)} h facturées${num(p.rounding_minutes) ? " (arrondi de chaque ligne aux " + p.rounding_minutes + " min supérieures, comme Suivi de temps)" : ""}.</div>`;
+        <div class="hint">${ss.length} session(s) · ${fmtHours(real)} réelles → ${fmtQte(billed)} h facturées${num(p.rounding_minutes) ? " (arrondi de chaque ligne aux " + p.rounding_minutes + " min supérieures, comme le suivi du temps)" : ""}.</div>`;
       add.disabled = false; add.textContent = "Ajouter " + built.lines.length + " ligne(s)";
     };
     setRange(); refresh();
@@ -1126,7 +1126,7 @@
       if (!doc.periodeAu || built.to > doc.periodeAu) doc.periodeAu = built.to;
       save(true); closeModal();
       if (location.hash !== "#/doc/" + doc.id) go("#/doc/" + doc.id); else renderEditor(doc);
-      toast(built.lines.length + " ligne(s) importée(s) depuis Suivi de temps");
+      toast(built.lines.length + " ligne(s) importée(s)");
     });
   }
 
@@ -1167,7 +1167,7 @@
     c = {
       id: uid(), nom: name, type: "pro", contact: "",
       adresse: String(p.client_address || "").replace(/\r\n/g, "\n").trim(),
-      siren: p.client_siret || "", tva: p.client_vat || "", email: p.client_email || "", tel: "", notes: "Créé depuis Suivi de temps (projet « " + p.name + " »)."
+      siren: p.client_siret || "", tva: p.client_vat || "", email: p.client_email || "", tel: "", notes: "Créé depuis DG-Dev Gestion (projet « " + p.name + " »)."
     };
     store.clients.push(c); save(true);
     toast("Fiche client « " + name + " » créée");
@@ -1176,7 +1176,7 @@
 
   /* =================== Démarrage =================== */
   document.addEventListener("input", (ev) => { if (ev.target.tagName === "TEXTAREA") autoGrow(ev.target); });
-  /* Facture créée depuis le bouton « Facturer les heures… » de Suivi de temps. */
+  /* Facture créée depuis le bouton « Facturer les heures… » de DG-Dev Gestion. */
   function billProject(projectId) {
     const d = newDoc("facture");
     d.lignes = [];
@@ -1186,7 +1186,7 @@
     go("#/doc/" + d.id);
   }
 
-  /* Premier lancement intégré : l'émetteur reprend les coordonnées déjà saisies dans Suivi de temps. */
+  /* Premier lancement intégré : l'émetteur reprend les coordonnées déjà saisies dans DG-Dev Gestion. */
   function firstRunFromTT(tt) {
     const s = tt.settings, e = store.emetteur;
     const map = {

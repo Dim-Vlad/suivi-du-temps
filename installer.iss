@@ -1,13 +1,13 @@
-﻿; Installeur « Suivi du temps » — Inno Setup (gratuit : https://jrsoftware.org/isdl.php)
+﻿; Installeur « DG-Dev Gestion » — Inno Setup (gratuit : https://jrsoftware.org/isdl.php)
 ;
 ; Prérequis : avoir exécuté publish.ps1 (produit l'exe autonome dans bin\...\publish).
 ; Compilation : ouvrir ce fichier dans Inno Setup puis « Build > Compile »,
 ;               ou en ligne de commande :  iscc installer.iss
-; Résultat : Output\SuiviTemps-Setup-1.1.0.exe  (à proposer au téléchargement).
+; Résultat : Output\DGDevGestion-Setup-1.1.0.exe  (à proposer au téléchargement).
 ;
 ; Installation par utilisateur (aucun droit administrateur requis).
 
-#define MyAppName "Suivi du temps"
+#define MyAppName "DG-Dev Gestion"
 #define MyAppVersion "1.1.0"
 #define MyAppPublisher "DG-Dev"
 #define MyAppExeName "SuiviTemps.exe"
@@ -23,13 +23,15 @@ AppPublisherURL=https://dg-dev.pro/
 DefaultDirName={autopf}\SuiviTemps
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
+; Le logiciel s'appelait « Suivi du temps » jusqu'à la 1.1 : on n'en reprend pas l'ancien groupe.
+UsePreviousGroup=no
 ; Installation sans élévation (dossier par utilisateur) ; l'utilisateur peut choisir « pour tous » s'il est admin.
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=Output
-OutputBaseFilename=SuiviTemps-Setup-{#MyAppVersion}
+OutputBaseFilename=DGDevGestion-Setup-{#MyAppVersion}
 SetupIconFile=app.ico
 Compression=lzma2/max
 SolidCompression=yes
@@ -55,6 +57,9 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 [InstallDelete]
 ; Restes de la version 1.0 (police de QuestPDF, retiré avec l'ancienne facturation).
 Type: filesandordirs; Name: "{app}\LatoFont"
+; Anciens raccourcis « Suivi du temps » (le logiciel a été renommé).
+Type: filesandordirs; Name: "{autoprograms}\Suivi du temps"
+Type: files; Name: "{autodesktop}\Suivi du temps.lnk"
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent

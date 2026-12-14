@@ -1,8 +1,8 @@
 ===========================================
-   SUIVI DU TEMPS  —  version 1.1.0
+   DG-DEV GESTION  —  version 1.1.0
 ===========================================
 
-Application Windows de suivi du temps de travail et de facturation
+Application Windows de gestion de l'EI DG-Dev : suivi du temps de travail et facturation
 (devis, factures et avoirs dans la fenetre "Facturation").
 
 
@@ -10,7 +10,7 @@ Application Windows de suivi du temps de travail et de facturation
 INSTALLATION
 -------------------------------------------
 
-1. Double-cliquez sur « SuiviTemps-Setup-1.1.0.exe ».
+1. Double-cliquez sur « DGDevGestion-Setup-1.1.0.exe ».
 
 2. Au premier lancement, Windows peut afficher un ecran bleu :
    « Windows a protege votre ordinateur ».
@@ -53,7 +53,7 @@ DESINSTALLATION
 -------------------------------------------
 
 Parametres Windows > Applications > Applications installees
-> « Suivi du temps » > Desinstaller.
+> « DG-Dev Gestion » > Desinstaller.
 
 (Si vous souhaitez aussi effacer vos donnees, supprimez
 manuellement le dossier %APPDATA%\SuiviTemps.)
@@ -74,4 +74,4 @@ SUPPORT
 
 Contact : https://dg-dev.pro/
 
-Merci d'utiliser Suivi du temps !
+Merci d'utiliser DG-Dev Gestion !

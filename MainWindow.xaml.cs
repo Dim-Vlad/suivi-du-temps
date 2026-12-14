@@ -743,5 +743,5 @@ public partial class MainWindow : Window
     }
 
     private void Info(string msg) =>
-        MessageBox.Show(msg, "Suivi du temps", MessageBoxButton.OK, MessageBoxImage.Information);
+        MessageBox.Show(msg, "DG-Dev Gestion", MessageBoxButton.OK, MessageBoxImage.Information);
 }

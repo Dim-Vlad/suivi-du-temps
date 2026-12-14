@@ -1,4 +1,6 @@
-# Suivi du temps
+# DG-Dev Gestion
+
+_Anciennement « Suivi du temps » : les fichiers (`SuiviTemps.exe`, `%APPDATA%\SuiviTemps`) gardent ce nom, pour que les mises à jour conservent vos données._
 
 Application de bureau **Windows** (WPF / .NET 8, C#) pour mesurer le temps passé par projet,
 suivre son activité et **facturer ses heures** — devis, factures et avoirs dans la fenêtre
@@ -7,7 +9,7 @@ active + détection d'inactivité). Stockage **100 % local** en SQLite, aucune c
 requise.
 
 > 💡 Vous cherchez juste à **utiliser** l'application ? Téléchargez l'installeur prêt à l'emploi
-> depuis la page **[Releases](../../releases)** (`SuiviTemps-Setup-1.1.0.exe`).
+> depuis la page **[Releases](../../releases)** (`DGDevGestion-Setup-1.1.0.exe`).
 
 ---
 
@@ -50,7 +52,7 @@ requise.
 
 ## 💻 Installation (utilisateur)
 
-1. Télécharger **`SuiviTemps-Setup-1.1.0.exe`** depuis les [Releases](../../releases).
+1. Télécharger **`DGDevGestion-Setup-1.1.0.exe`** depuis les [Releases](../../releases).
 2. Double-cliquer dessus. Windows peut afficher « Windows a protégé votre ordinateur »
    (SmartScreen), car l'application n'est pas signée par un éditeur commercial →
    **Informations complémentaires** → **Exécuter quand même**.
@@ -92,7 +94,7 @@ Prérequis : avoir exécuté `publish.ps1`, puis [Inno Setup 6](https://jrsoftwa
 ```powershell
 iscc installer.iss
 ```
-Résultat : `Output\SuiviTemps-Setup-1.1.0.exe`.
+Résultat : `Output\DGDevGestion-Setup-1.1.0.exe`.
 
 ---
 

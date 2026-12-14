@@ -1,7 +1,7 @@
 <Window x:Class="TimeTracker.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Suivi du temps" Height="1080" Width="1060"
+        Title="DG-Dev Gestion" Height="1080" Width="1060"
         Icon="app.ico"
         MinHeight="300" MinWidth="700"
         WindowStartupLocation="CenterScreen"
@@ -24,7 +24,7 @@
                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,12">
                     <Button x:Name="BtnBilling" Content="🧾 Facturation" Click="BtnBilling_Click" Padding="12,6"
                             Style="{StaticResource InvoiceButton}" Margin="0,0,8,0"
-                            ToolTip="Devis, factures et avoirs (heures reprises de Suivi du temps)"/>
+                            ToolTip="Devis, factures et avoirs (à partir des heures suivies)"/>
                     <Button x:Name="BtnDashboard" Content="📊 Tableau de bord" Click="BtnDashboard_Click" Padding="12,6"/>
                     <Button x:Name="BtnTheme" Content="🌓 Thème" Click="BtnTheme_Click" Margin="8,0,0,0" Padding="12,6"/>
                     <Button x:Name="BtnSettings" Content="⚙ Réglages" Click="BtnSettings_Click" Margin="8,0,0,0" Padding="12,6"/>
