@@ -17,13 +17,13 @@
 
     <!-- Métadonnées de l'exécutable (visibles dans Propriétés > Détails, et reprises
          par l'installeur). Incrémente Version à chaque release publiée. -->
-    <Version>1.0.0</Version>
-    <FileVersion>1.0.0.0</FileVersion>
-    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <Version>1.1.0</Version>
+    <FileVersion>1.1.0.0</FileVersion>
+    <AssemblyVersion>1.1.0.0</AssemblyVersion>
     <Product>Suivi du temps</Product>
     <Company>DG-Dev</Company>
     <Authors>DG-Dev</Authors>
-    <Description>Suivi du temps de travail et facturation (Factur-X).</Description>
+    <Description>Suivi du temps de travail, devis et facturation.</Description>
     <Copyright>© 2026 DG-Dev</Copyright>
     <!-- N'embarque que les ressources françaises (évite des dizaines de dossiers de langues). -->
     <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>
@@ -38,11 +38,17 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
-    <PackageReference Include="QuestPDF" Version="2025.7.4" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
   </ItemGroup>
 
   <ItemGroup>
     <Resource Include="app.ico" />
+  </ItemGroup>
+
+  <!-- Outil de facturation (HTML/JS) embarqué dans l'exe, affiché par BillingWindow (WebView2).
+       Nom logique : web/js/app.js, etc. (servi depuis la mémoire, rien n'est écrit sur le disque). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Facturation\**\*" LogicalName="web/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

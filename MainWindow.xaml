@@ -22,6 +22,9 @@
             <DockPanel>
                 <!-- Barre d'outils -->
                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,12">
+                    <Button x:Name="BtnBilling" Content="🧾 Facturation" Click="BtnBilling_Click" Padding="12,6"
+                            Style="{StaticResource InvoiceButton}" Margin="0,0,8,0"
+                            ToolTip="Devis, factures et avoirs (heures reprises de Suivi du temps)"/>
                     <Button x:Name="BtnDashboard" Content="📊 Tableau de bord" Click="BtnDashboard_Click" Padding="12,6"/>
                     <Button x:Name="BtnTheme" Content="🌓 Thème" Click="BtnTheme_Click" Margin="8,0,0,0" Padding="12,6"/>
                     <Button x:Name="BtnSettings" Content="⚙ Réglages" Click="BtnSettings_Click" Margin="8,0,0,0" Padding="12,6"/>
@@ -314,11 +317,10 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <Button Grid.Column="0" x:Name="BtnHistory" Content="Historique…" Click="BtnHistory_Click"/>
-                            <Button Grid.Column="2" x:Name="BtnInvoice" Content="Éditer la facture" Click="BtnInvoice_Click"
+                            <Button Grid.Column="2" x:Name="BtnInvoice" Content="Facturer les heures…" Click="BtnInvoice_Click"
+                                    ToolTip="Ouvre la facturation et importe les heures non facturées de ce projet"
                                     Style="{StaticResource InvoiceButton}"/>
                         </Grid>
-                        <Button x:Name="BtnInvoices" Content="Factures émises…" Click="BtnInvoices_Click"
-                                Margin="0,8,0,0" HorizontalAlignment="Stretch"/>
                         <Button x:Name="BtnExportProjectSessions" Content="Exporter les sessions de ce projet (CSV)" Click="BtnExportProjectSessions_Click"
                                 Margin="0,8,0,0" HorizontalAlignment="Stretch"/>
 

@@ -1,16 +1,16 @@
 ===========================================
-   SUIVI DU TEMPS  —  version 1.0.0
+   SUIVI DU TEMPS  —  version 1.1.0
 ===========================================
 
 Application Windows de suivi du temps de travail et de facturation
-(avec factures electroniques Factur-X).
+(devis, factures et avoirs dans la fenetre "Facturation").
 
 
 -------------------------------------------
 INSTALLATION
 -------------------------------------------
 
-1. Double-cliquez sur « SuiviTemps-Setup-1.0.0.exe ».
+1. Double-cliquez sur « SuiviTemps-Setup-1.1.0.exe ».
 
 2. Au premier lancement, Windows peut afficher un ecran bleu :
    « Windows a protege votre ordinateur ».
@@ -37,7 +37,7 @@ double-cliquez dessus. Aucun .NET ni aucune installation requise.
 OU SONT MES DONNEES ?
 -------------------------------------------
 
-Toutes vos donnees (temps, clients, factures, reglages) sont
+Toutes vos donnees (temps, clients, devis, factures, reglages) sont
 enregistrees dans votre dossier personnel :
 
    %APPDATA%\SuiviTemps

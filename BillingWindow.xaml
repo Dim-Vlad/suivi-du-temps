@@ -1,0 +1,16 @@
+<Window x:Class="TimeTracker.BillingWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="Facturation — devis, factures et avoirs" Width="1280" Height="900" MinWidth="900" MinHeight="560"
+        Icon="app.ico"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource Bg}"
+        FontFamily="Segoe UI">
+    <Grid>
+        <wv2:WebView2 x:Name="Web" DefaultBackgroundColor="White" Visibility="Hidden"/>
+        <TextBlock x:Name="LoadingText" Text="Chargement de la facturation…"
+                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                   Style="{StaticResource Muted}" FontSize="14"/>
+    </Grid>
+</Window>

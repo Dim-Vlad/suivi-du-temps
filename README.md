@@ -1,13 +1,13 @@
 # Suivi du temps
 
 Application de bureau **Windows** (WPF / .NET 8, C#) pour mesurer le temps passé par projet,
-suivre son activité et **facturer ses heures** — avec génération de **factures électroniques
-Factur-X**. Suivi **manuel** (chrono marche/arrêt) et **automatique** (chrono lié à la fenêtre
+suivre son activité et **facturer ses heures** — devis, factures et avoirs dans la fenêtre
+**🧾 Facturation** intégrée. Suivi **manuel** (chrono marche/arrêt) et **automatique** (chrono lié à la fenêtre
 active + détection d'inactivité). Stockage **100 % local** en SQLite, aucune connexion Internet
 requise.
 
 > 💡 Vous cherchez juste à **utiliser** l'application ? Téléchargez l'installeur prêt à l'emploi
-> depuis la page **[Releases](../../releases)** (`SuiviTemps-Setup-1.0.0.exe`).
+> depuis la page **[Releases](../../releases)** (`SuiviTemps-Setup-1.1.0.exe`).
 
 ---
 
@@ -22,9 +22,14 @@ requise.
 - **Historique des sessions** avec édition / correction manuelle.
 
 ### 🧾 Facturation
-- Génération de **factures électroniques Factur-X** (PDF avec XML embarqué), via QuestPDF.
-- **Aperçu** et **historique** des factures.
-- Calcul automatique des montants à partir du taux horaire et des heures suivies.
+- Fenêtre **🧾 Facturation** (outil web « Facturation DG-Dev » intégré via WebView2) :
+  **devis, factures et avoirs**, clients, catalogue de prestations, numérotation continue
+  (F/D/A + année), documents émis verrouillés, suivi des paiements, export PDF A4.
+- **Import des heures** : bouton « Facturer les heures… » du récap → facture pré-remplie avec les
+  sessions non facturées du projet (regroupement par tâche, jour ou semaine, arrondi au choix).
+- Les sessions reprises sur une facture (brouillon ou émise) sont marquées et ne sont plus
+  proposées ; le récap affiche « déjà facturé / à facturer ».
+- Données de facturation enregistrées dans la même base SQLite (incluses dans la sauvegarde).
 
 ### 📊 Tableau de bord & exports
 - **Tableau de bord** : statistiques de temps et de montants par projet.
@@ -45,7 +50,7 @@ requise.
 
 ## 💻 Installation (utilisateur)
 
-1. Télécharger **`SuiviTemps-Setup-1.0.0.exe`** depuis les [Releases](../../releases).
+1. Télécharger **`SuiviTemps-Setup-1.1.0.exe`** depuis les [Releases](../../releases).
 2. Double-cliquer dessus. Windows peut afficher « Windows a protégé votre ordinateur »
    (SmartScreen), car l'application n'est pas signée par un éditeur commercial →
    **Informations complémentaires** → **Exécuter quand même**.
@@ -87,7 +92,7 @@ Prérequis : avoir exécuté `publish.ps1`, puis [Inno Setup 6](https://jrsoftwa
 ```powershell
 iscc installer.iss
 ```
-Résultat : `Output\SuiviTemps-Setup-1.0.0.exe`.
+Résultat : `Output\SuiviTemps-Setup-1.1.0.exe`.
 
 ---
 
@@ -97,8 +102,9 @@ Résultat : `Output\SuiviTemps-Setup-1.0.0.exe`.
 2. **Suivi manuel** : sélectionner un projet puis « Démarrer » / « Arrêter ».
 3. **Suivi automatique** : cocher « Activer le suivi automatique ». Le chrono suit la fenêtre active
    et se met en pause après inactivité.
-4. **Facturation** : générer une facture Factur-X à partir des heures suivies, la prévisualiser et
-   la retrouver dans l'historique.
+4. **Facturation** : sélectionner un projet puis « Facturer les heures… » (ou ouvrir
+   « 🧾 Facturation » dans la barre d'outils). Coordonnées, logo, mentions légales et TVA se
+   règlent dans Facturation › Réglages.
 5. **Récap & export** : total heures + montant par projet, export CSV (récap ou détail des sessions).
 
 ### Trouver le nom d'un exécutable
@@ -111,20 +117,21 @@ Mettez au premier plan le logiciel voulu, lisez le nom affiché, et saisissez-le
 
 ## 🗂️ Structure du projet
 
-- `Models/` — `Project`, `ProjectTask`, `TimeSession`, `Invoice`, `InvoiceLine`
-- `Data/Repository.cs` — accès SQLite (projets, tâches, sessions, factures, agrégats)
+- `Models/` — `Project`, `ProjectTask`, `TimeSession`
+- `Data/Repository.cs` — accès SQLite (projets, tâches, sessions, données de facturation, agrégats)
 - `Services/`
   - `Win32.cs` — fenêtre active + inactivité (API Windows)
   - `AutoTracker.cs` — sonde périodique du suivi automatique
-  - `InvoiceService.cs` / `FacturXService.cs` — génération des factures Factur-X
+  - `BillingSummary.cs` — totaux de facturation pour le tableau de bord
   - `CsvExport.cs` — export CSV (récap / sessions)
   - `ThemeManager.cs` — thème clair / sombre
   - `HotkeyService.cs` — raccourcis clavier globaux
   - `TrayService.cs` — icône dans la zone de notification
   - `AutostartService.cs` — démarrage automatique avec Windows
 - Fenêtres (`*.xaml`) — `MainWindow`, `ProjectDialog`, `TasksDialog`, `DashboardDialog`,
-  `HistoryDialog`, `SessionEditDialog`, `InvoicePreviewDialog`, `InvoiceHistoryDialog`,
-  `SettingsDialog`
+  `HistoryDialog`, `SessionEditDialog`, `BillingWindow` (Facturation), `SettingsDialog`
+- `Facturation/` — l'outil web de facturation (HTML/CSS/JS), embarqué dans l'exe et servi à
+  `BillingWindow` ; copie du projet « Facturation DG-Dev »
 - `publish.ps1` — script de publication (exe autonome)
 - `installer.iss` — script Inno Setup (installeur)
 
@@ -134,7 +141,8 @@ Mettez au premier plan le logiciel voulu, lisez le nom affiché, et saisissez-le
 
 - **.NET 8** / **WPF** (+ WinForms pour l'icône de notification)
 - [Microsoft.Data.Sqlite](https://learn.microsoft.com/dotnet/standard/data/sqlite/) `8.0.11`
-- [QuestPDF](https://www.questpdf.com/) `2025.7.4` (génération PDF / Factur-X)
+- [Microsoft Edge WebView2](https://learn.microsoft.com/microsoft-edge/webview2/) `1.0.4370.26`
+  (fenêtre Facturation ; le runtime WebView2 est fourni avec Windows 11)
 
 ---
 
