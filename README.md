@@ -9,7 +9,7 @@ active + détection d'inactivité). Stockage **100 % local** en SQLite, aucune c
 requise.
 
 > 💡 Vous cherchez juste à **utiliser** l'application ? Téléchargez l'installeur prêt à l'emploi
-> depuis la page **[Releases](../../releases)** (`DGDevGestion-Setup-1.4.1.exe`).
+> depuis la page **[Releases](../../releases)** (`DGDevGestion-Setup-1.5.0.exe`).
 
 ---
 
@@ -45,11 +45,18 @@ requise.
   client professionnel est un PDF/A-3 avec le fichier `factur-x.xml` intégré, prêt pour la
   réforme de la facturation électronique. Un avertissement liste ce qui manque (SIREN, adresse…)
   avant l'émission. Les clients particuliers reçoivent un PDF simple.
-- **Suivi financier Google Sheet** (optionnel) : une facture marquée payée ajoute ses lignes à
-  l'onglet « Encaissements » d'un Google Sheet (une ligne par catégorie et type de prestation,
-  choisis sur chaque ligne du document) ; un avoir remboursé s'y ajoute en négatif. Liaison par un
-  script Apps Script à déployer depuis le Sheet (Réglages → Suivi financier). Hors connexion, les
-  envois attendent et repartent seuls.
+- **Suivi financier** intégré : bilan mensuel de l'encaissé (factures payées, avoirs déduits),
+  cotisations URSSAF et impôt (versement libératoire) selon le taux de chaque catégorie, réserve,
+  disponible, « viré au perso » et reste sur le compte pro, avec report d'une année sur l'autre.
+  Montants à déclarer à l'URSSAF par catégorie, mois et trimestre. Export CSV pour Excel (année
+  ou mois).
+- **Google Sheet** (optionnel) : une facture marquée payée peut aussi ajouter ses lignes à
+  l'onglet « Encaissements » d'un Google Sheet ; un avoir remboursé s'y ajoute en négatif. Liaison
+  par un script Apps Script (Réglages → Google Sheet). Hors connexion, les envois attendent et
+  repartent seuls.
+- **Seuils** du micro-entrepreneur suivis au tableau de bord pour deux activités (services, et
+  total ventes + services).
+- Dossiers de **sauvegarde** et d'**archives PDF** au choix (clé USB, dossier synchronisé…).
 - La fenêtre suit le thème **clair / sombre** de l'application.
 
 ### 📊 Tableau de bord & exports
@@ -74,7 +81,7 @@ requise.
 
 ## 💻 Installation (utilisateur)
 
-1. Télécharger **`DGDevGestion-Setup-1.4.1.exe`** depuis les [Releases](../../releases).
+1. Télécharger **`DGDevGestion-Setup-1.5.0.exe`** depuis les [Releases](../../releases).
 2. Double-cliquer dessus. Windows peut afficher « Windows a protégé votre ordinateur »
    (SmartScreen), car l'application n'est pas signée par un éditeur commercial →
    **Informations complémentaires** → **Exécuter quand même**.
@@ -116,7 +123,7 @@ Prérequis : avoir exécuté `publish.ps1`, puis [Inno Setup 6](https://jrsoftwa
 ```powershell
 iscc installer.iss
 ```
-Résultat : `Output\DGDevGestion-Setup-1.4.1.exe`.
+Résultat : `Output\DGDevGestion-Setup-1.5.0.exe`.
 
 ---
 
