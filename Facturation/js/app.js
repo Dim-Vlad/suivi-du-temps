@@ -130,6 +130,25 @@
     const list = UNITS.includes(cur) ? UNITS : UNITS.concat([cur]);
     return list.map((u) => `<option value="${esc(u)}" ${u === cur ? "selected" : ""}>${esc(u) || "—"}</option>`).join("");
   }
+  /* Suivi financier (Google Sheet) : catégorie et type de chaque ligne, repris dans l'onglet
+     « Encaissements ». Listes du fichier par défaut, modifiables dans les Réglages. */
+  const SHEET_CATS = ["Développement web", "Dépannage et montage", "Vente de matériel"];
+  const SHEET_TYPES = ["Création", "Option", "Abonnement", "Intervention", "Formation"];
+  const listOf = (txt, def) => { const l = String(txt || "").split("\n").map((x) => x.trim()).filter(Boolean); return l.length ? l : def; };
+  const sheetCats = () => listOf(store.emetteur.sheetCats, SHEET_CATS);
+  const sheetTypes = () => listOf(store.emetteur.sheetTypes, SHEET_TYPES);
+  const lineCat = (l) => (l && l.cat) || store.emetteur.sheetCat || sheetCats()[0];
+  const lineTyp = (l) => (l && l.typ) || store.emetteur.sheetType || sheetTypes()[0];
+  const listOptions = (list, cur) => (cur && !list.includes(cur) ? list.concat([cur]) : list)
+    .map((v) => `<option ${v === cur ? "selected" : ""}>${esc(v)}</option>`).join("");
+  /* Catégorie et type qui pèsent le plus (en montant) dans un document : pour les lignes d'acompte. */
+  function mainCls(doc) {
+    const m = new Map();
+    (doc.lignes || []).forEach((l) => { const k = lineCat(l) + "\u0001" + lineTyp(l); m.set(k, (m.get(k) || 0) + Math.abs(lineAmount(l))); });
+    const best = [...m.entries()].sort((a, b) => b[1] - a[1])[0];
+    const [cat, typ] = best ? best[0].split("\u0001") : [lineCat(), lineTyp()];
+    return { cat, typ };
+  }
   /* Types de clients. Tout ce qui n'est pas « part » est un client professionnel (B2B). */
   const CLIENT_TYPES = [
     ["pro", "Entreprise / société"],
@@ -178,7 +197,13 @@
         mentions: "",
         assurance: "",
         plafondCA: 83600,
-        seuilTva: 37500
+        seuilTva: 37500,
+        sheetUrl: "",
+        sheetKey: "",
+        sheetCat: "",
+        sheetType: "",
+        sheetCats: "",
+        sheetTypes: ""
       },
       clients: [],
       prestations: [
@@ -187,6 +212,7 @@
         { id: uid(), libelle: "Maintenance mensuelle", detail: "Mises à jour, sauvegardes, support", unite: "mois", pu: 0 }
       ],
       docs: [],
+      sheetQueue: [],
       lastBackup: null
     };
   }
@@ -196,6 +222,7 @@
     const def = defaults();
     d.emetteur = Object.assign(def.emetteur, d.emetteur || {});
     d.clients = d.clients || []; d.prestations = d.prestations || []; d.docs = d.docs || [];
+    d.sheetQueue = d.sheetQueue || [];
     // Brouillons créés avant la v1.2 : le nombre de sessions et les heures réelles sortent
     // du détail imprimé et passent dans les données internes de la ligne (rapport d'heures).
     d.docs.forEach((doc) => {
@@ -672,7 +699,7 @@
       form.addEventListener("change", (ev) => {
         if (ev.target.id === "d_presta") {
           const p = store.prestations.find((x) => x.id === ev.target.value);
-          if (p) { doc.lignes.push({ id: uid(), desc: p.libelle, detail: p.detail || "", qte: 1, unite: p.unite || "", pu: num(p.pu) }); save(true); renderEditor(doc); }
+          if (p) { doc.lignes.push({ id: uid(), desc: p.libelle, detail: p.detail || "", qte: 1, unite: p.unite || "", pu: num(p.pu), cat: lineCat(p), typ: lineTyp(p) }); save(true); renderEditor(doc); }
           return;
         }
         if (ev.target.id === "d_client" || ev.target.id === "d_regime" || ev.target.id === "d_date") {
@@ -701,6 +728,10 @@
       <div class="line-row l-rem">
         <label class="mini">Remise sur la ligne<input class="num" type="number" step="1" min="0" data-l="remise" value="${esc(l.remise || "")}" placeholder="0"></label>
         <label class="mini">Type<select data-l="remiseType"><option value="pct" ${l.remiseType !== "eur" ? "selected" : ""}>% de la ligne</option><option value="eur" ${l.remiseType === "eur" ? "selected" : ""}>€ (montant)</option></select></label>
+      </div>
+      <div class="line-row l-rem" title="Non imprimé : sert au suivi financier (Google Sheet)">
+        <label class="mini">Catégorie (suivi)<select data-l="cat">${listOptions(sheetCats(), lineCat(l))}</select></label>
+        <label class="mini">Type de prestation (suivi)<select data-l="typ">${listOptions(sheetTypes(), lineTyp(l))}</select></label>
       </div>
     </div>`;
   }
@@ -762,7 +793,7 @@
         f.refId = doc.id; f.acompteDe = doc.id; f.objet = "Acompte — " + (doc.objet || "devis " + doc.numero);
         delete f.remiseVal; delete f.remiseType; delete f.remiseLib; // l'acompte est déjà calculé sur le total remisé
         f.lignes = [{ id: uid(), desc: "Acompte de " + fmtQte(pct) + " % sur le devis n° " + doc.numero + " du " + frDate(doc.date),
-          detail: doc.objet || "", qte: 1, unite: "forfait", pu: round2(ht * pct / 100) }];
+          detail: doc.objet || "", qte: 1, unite: "forfait", pu: round2(ht * pct / 100), ...mainCls(doc) }];
         f.echeance = f.date;
         save(true); go("#/doc/" + f.id); toast("Facture d'acompte créée à partir du devis " + doc.numero); break;
       }
@@ -772,7 +803,7 @@
         if (drafts.length && !(await ask("Acompte encore en brouillon", "La facture d'acompte n'est pas émise : elle ne sera pas déduite de cette facture.\nCréer la facture quand même ?", { ok: "Créer quand même", tone: "warn" }))) break;
         const f = newDoc("facture", doc); f.refId = doc.id; f.objet = doc.objet;
         deposits.filter((d) => d.statut !== "brouillon").forEach((d) => {
-          f.lignes.push({ id: uid(), desc: "Acompte versé — facture n° " + d.numero + " du " + frDate(d.date), detail: "", qte: 1, unite: "", pu: -Math.abs(totals(d).ht) });
+          f.lignes.push({ id: uid(), desc: "Acompte versé — facture n° " + d.numero + " du " + frDate(d.date), detail: "", qte: 1, unite: "", pu: -Math.abs(totals(d).ht), ...mainCls(d) });
         });
         save(true); go("#/doc/" + f.id);
         toast((deposits.length ? "Facture de solde" : "Facture") + " créée à partir du devis " + doc.numero); break;
@@ -837,6 +868,9 @@
     if (doc.statut === "payee") {
       return `<div class="panel"><div class="panel-head">${isA ? "Remboursement" : "Règlement"}</div><div class="panel-body">
         <div>${isA ? "Remboursé" : "Payée"} le <b>${frDate(p.date)}</b> par <b>${esc(p.mode || "—")}</b>${p.ref ? " · " + esc(p.ref) : ""}</div>
+        ${!sheetOn() ? "" : doc.sheetOk ? `<div class="hint">✓ Reporté dans le suivi Google Sheet.</div>`
+          : store.sheetQueue.some((q) => q.numero === doc.numero) ? `<div class="hint">⏳ Envoi au Google Sheet en attente.</div>`
+          : `<button class="btn btn-sm" type="button" id="paySheet" style="align-self:flex-start">↗ Envoyer au Google Sheet</button>`}
         <button class="btn btn-sm" type="button" id="payUndo" style="align-self:flex-start">Annuler ${isA ? "le remboursement" : "le paiement"}</button></div></div>`;
     }
     return `<div class="panel"><div class="panel-head">${isA ? "Remboursement" : "Règlement"}</div><div class="panel-body">
@@ -853,13 +887,169 @@
     if (ok) ok.addEventListener("click", () => {
       const date = $("#payDate").value; if (!date) { notify("Indiquez la date du paiement."); return; }
       doc.paiement = { date, mode: $("#payMode").value, ref: $("#payRef").value.trim() };
-      doc.statut = "payee"; save(true); renderEditor(doc);
+      doc.statut = "payee"; save(true); sheetSync(doc, "add"); renderEditor(doc);
     });
     if (undo) undo.addEventListener("click", async () => {
       if (!(await ask("Annuler le paiement ?", "Le document repassera en « émise », non payée.", { ok: "Annuler le paiement", cancel: "Garder", tone: "warn" }))) return;
-      doc.statut = "emise"; delete doc.paiement; save(true); renderEditor(doc);
+      doc.statut = "emise"; delete doc.paiement; save(true); sheetSync(doc, "remove"); renderEditor(doc);
+    });
+    const send = $("#paySheet");
+    if (send) send.addEventListener("click", () => { sheetSync(doc, "add"); renderEditor(doc); });
+  }
+
+  /* =================== Suivi financier : Google Sheet =================== */
+  /* Un document payé = une ligne par couple catégorie / type dans « Encaissements ».
+     Le montant encaissé (TTC, négatif pour un avoir) est réparti au prorata des lignes,
+     remise globale comprise ; l'arrondi va au groupe le plus important. */
+  const SHEET_MODES = { "Carte bancaire": "Carte" };
+  const sheetOn = () => /^https:\/\/script\.google\.com\//i.test((store.emetteur.sheetUrl || "").trim());
+  function sheetRows(doc) {
+    const total = totals(doc).ttc, c = clientOf(doc) || {}, p = doc.paiement || {};
+    const groups = new Map();
+    doc.lignes.forEach((l) => {
+      const a = lineAmount(l); if (!a) return;
+      const k = lineCat(l) + "\u0001" + lineTyp(l);
+      const g = groups.get(k) || { cat: lineCat(l), typ: lineTyp(l), base: 0, desc: [] };
+      g.base = round2(g.base + a);
+      if (a > 0 && l.desc.trim()) g.desc.push(l.desc.trim().split("\n")[0]);
+      groups.set(k, g);
+    });
+    let gs = [...groups.values()].filter((g) => g.base !== 0);
+    if (!gs.length) gs = [{ cat: lineCat(), typ: lineTyp(), base: 1, desc: [] }];
+    const sum = gs.reduce((a, g) => a + g.base, 0) || 1;
+    gs.forEach((g) => { g.amount = round2(total * g.base / sum); });
+    const big = gs.reduce((a, g) => (Math.abs(g.base) > Math.abs(a.base) ? g : a), gs[0]);
+    big.amount = round2(big.amount + total - gs.reduce((a, g) => a + g.amount, 0));
+    const mode = SHEET_MODES[p.mode] || p.mode || "";
+    return gs.map((g) => {
+      let label = gs.length > 1 && g.desc.length ? [...new Set(g.desc)].join(" ; ") : doc.objet || g.desc[0] || "";
+      if (label.length > 150) label = label.slice(0, 147) + "…";
+      return [p.date, c.nom || "", label, g.cat, g.typ, g.amount, doc.numero, mode];
     });
   }
+  /* Met l'opération en file d'attente (la dernière pour un numéro remplace les précédentes), puis envoie. */
+  function sheetSync(doc, action) {
+    if (!sheetOn() || !doc.numero || (doc.type !== "facture" && doc.type !== "avoir")) return;
+    const op = action === "add" ? { action: "add", numero: doc.numero, rows: sheetRows(doc) } : { action: "remove", numero: doc.numero };
+    store.sheetQueue = store.sheetQueue.filter((q) => q.numero !== doc.numero).concat([op]);
+    delete doc.sheetOk; // confirmé seulement quand le script a répondu
+    save(true);
+    sheetFlush();
+  }
+  function sheetPost(payload) {
+    const url = store.emetteur.sheetUrl.trim(), body = JSON.stringify(Object.assign({ cle: store.emetteur.sheetKey }, payload));
+    const text = EMBEDDED ? rpc("sheetPost", { url, body })
+      : fetch(url, { method: "POST", body }).catch(() => { throw new Error("Google injoignable (pas de connexion ?)"); }).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); });
+    return text.then((t) => {
+      let res;
+      try { res = JSON.parse(t); } catch (e) { throw new Error("le script n'a pas répondu (déploiement « Application Web », accès « Tout le monde » ?)"); }
+      if (!res || !res.ok) throw new Error((res && res.error) || "réponse inattendue");
+      return res;
+    });
+  }
+  let sheetBusy = false;
+  async function sheetFlush(quiet) {
+    if (sheetBusy || !storeReady || !sheetOn() || !store.sheetQueue.length) return;
+    sheetBusy = true;
+    try {
+      while (store.sheetQueue.length) {
+        const op = store.sheetQueue[0];
+        await sheetPost(op);
+        const d = store.docs.find((x) => x.numero === op.numero);
+        if (d) { if (op.action === "add") d.sheetOk = true; else delete d.sheetOk; }
+        store.sheetQueue = store.sheetQueue.filter((q) => q !== op);
+        store.sheetError = ""; store.sheetLast = new Date().toISOString(); save(true);
+        if (d && location.hash === "#/doc/" + d.id && d.statut === "payee") renderEditor(d); // état « reporté » dans le panneau Règlement
+        if (!quiet) toast(op.action === "add" ? "✓ " + op.numero + " reporté dans le Google Sheet" : "✓ " + op.numero + " retiré du Google Sheet");
+      }
+    } catch (e) {
+      store.sheetError = e.message; save(true);
+      if (!quiet) toast("⚠ Google Sheet : " + e.message + " — nouvel essai plus tard", 6000);
+    } finally {
+      sheetBusy = false;
+      const st = $("#s_sheetState"); if (st) st.innerHTML = sheetStateHTML();
+    }
+  }
+  setInterval(() => sheetFlush(true), 5 * 60 * 1000);
+  window.addEventListener("online", () => sheetFlush(true));
+  function sheetStateHTML() {
+    if (!sheetOn()) return "Non relié : collez l'adresse du script pour activer l'envoi.";
+    const q = store.sheetQueue.length;
+    return (q ? "⏳ <b>" + q + "</b> envoi(s) en attente." : "✓ Rien en attente.")
+      + (store.sheetLast ? " Dernier envoi : " + frDate(store.sheetLast.slice(0, 10)) + " à " + new Date(store.sheetLast).toTimeString().slice(0, 5) + "." : "")
+      + (store.sheetError && q ? "<br>Dernière erreur : " + esc(store.sheetError) : "");
+  }
+  function sheetScript() {
+    return SHEET_SCRIPT.replace("%CLE%", store.emetteur.sheetKey);
+  }
+  /* Script à coller dans le fichier Google Sheet (Extensions › Apps Script). */
+  const SHEET_SCRIPT = [
+    "// DG-Dev Gestion → onglet « Encaissements » (colonnes A à H ; I à L : formules recopiées).",
+    "const CLE = \"%CLE%\";",
+    "const ONGLET = \"Encaissements\";",
+    "",
+    "function doPost(e) {",
+    "  try {",
+    "    const data = JSON.parse(e.postData.contents);",
+    "    if (data.cle !== CLE) return reponse({ ok: false, error: \"clé refusée : recopiez le script depuis DG-Dev Gestion\" });",
+    "    const sh = SpreadsheetApp.getActive().getSheetByName(ONGLET);",
+    "    if (!sh) return reponse({ ok: false, error: \"onglet « \" + ONGLET + \" » introuvable\" });",
+    "    if (data.action === \"ping\") return reponse({ ok: true, fichier: SpreadsheetApp.getActive().getName() });",
+    "    const verrou = LockService.getScriptLock();",
+    "    verrou.waitLock(20000);",
+    "    try {",
+    "      if (data.numero) retirer(sh, String(data.numero));",
+    "      if (data.action === \"add\") ajouter(sh, data.rows || []);",
+    "    } finally { verrou.releaseLock(); }",
+    "    return reponse({ ok: true });",
+    "  } catch (err) {",
+    "    return reponse({ ok: false, error: String((err && err.message) || err) });",
+    "  }",
+    "}",
+    "",
+    "function doGet() { return reponse({ ok: true, info: \"Script DG-Dev Gestion prêt\" }); }",
+    "",
+    "// Supprime les lignes de ce numéro de facture (colonne G).",
+    "function retirer(sh, numero) {",
+    "  const n = sh.getLastRow();",
+    "  if (n < 2) return;",
+    "  const g = sh.getRange(2, 7, n - 1, 1).getValues();",
+    "  for (let i = g.length - 1; i >= 0; i--) {",
+    "    if (String(g[i][0]).trim() === numero) sh.deleteRow(i + 2);",
+    "  }",
+    "}",
+    "",
+    "// Ajoute les lignes sous la dernière ligne remplie (colonnes A à H).",
+    "function ajouter(sh, rows) {",
+    "  if (!rows.length) return;",
+    "  const max = sh.getMaxRows();",
+    "  const ah = max > 1 ? sh.getRange(2, 1, max - 1, 8).getValues() : [];",
+    "  let last = 1;",
+    "  ah.forEach((r, i) => { if (r.some((v) => v !== \"\")) last = i + 2; });",
+    "  const debut = last + 1;",
+    "  if (debut + rows.length - 1 > max) sh.insertRowsAfter(max, debut + rows.length - 1 - max);",
+    "  const valeurs = rows.map((r) => {",
+    "    const d = String(r[0]).split(\"-\");",
+    "    return [new Date(+d[0], +d[1] - 1, +d[2]), r[1], r[2], r[3], r[4], Number(r[5]), r[6], r[7]];",
+    "  });",
+    "  sh.getRange(debut, 1, rows.length, 8).setValues(valeurs);",
+    "  if (last >= 2) {",
+    "    const modele = sh.getRange(last, 1, 1, 12);",
+    "    const cible = sh.getRange(debut, 1, rows.length, 12);",
+    "    modele.copyTo(cible, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);",
+    "    modele.copyTo(cible, SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false);",
+    "    const formules = sh.getRange(debut, 9, rows.length, 4);",
+    "    if (formules.getFormulas().some((r) => r.some((f) => !f))) {",
+    "      sh.getRange(last, 9, 1, 4).copyTo(formules, SpreadsheetApp.CopyPasteType.PASTE_FORMULA, false);",
+    "    }",
+    "  }",
+    "}",
+    "",
+    "function reponse(o) {",
+    "  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);",
+    "}",
+    ""
+  ].join("\n");
 
   /* =================== Aperçu A4 =================== */
   function drawPaper(doc) { $("#paper").innerHTML = paperHTML(doc); }
@@ -1196,13 +1386,15 @@ ${lines}
       <div class="page-head"><h2>Prestations</h2><div class="spacer"></div><button class="btn btn-primary" id="pAdd">＋ Prestation</button></div>
       <div class="hint" style="margin:-8px 0 14px">Catalogue réutilisable dans les factures et devis (menu « Ajouter une prestation du catalogue »).</div>
       <div class="panel"><table class="table">
-        <thead><tr><th style="width:30%">Libellé</th><th>Détail</th><th style="width:120px">Unité</th><th style="width:140px" class="r">Prix unit. HT</th><th style="width:50px"></th></tr></thead>
+        <thead><tr><th style="width:24%">Libellé</th><th>Détail</th><th style="width:110px">Unité</th><th style="width:120px" class="r">Prix unit. HT</th><th style="width:160px">Catégorie</th><th style="width:130px">Type</th><th style="width:50px"></th></tr></thead>
         <tbody id="pBody">${store.prestations.map((p) => `<tr data-p="${p.id}">
           <td><input data-k="libelle" value="${esc(p.libelle)}"></td>
           <td><input data-k="detail" value="${esc(p.detail)}"></td>
           <td><select data-k="unite">${unitOptions(p.unite)}</select></td>
           <td><input data-k="pu" class="num" type="number" step="1" value="${esc(p.pu)}"></td>
-          <td><button class="icon-btn" data-del="${p.id}" title="Supprimer">×</button></td></tr>`).join("") || `<tr><td colspan="5" class="empty">Catalogue vide.</td></tr>`}</tbody>
+          <td><select data-k="cat">${listOptions(sheetCats(), lineCat(p))}</select></td>
+          <td><select data-k="typ">${listOptions(sheetTypes(), lineTyp(p))}</select></td>
+          <td><button class="icon-btn" data-del="${p.id}" title="Supprimer">×</button></td></tr>`).join("") || `<tr><td colspan="7" class="empty">Catalogue vide.</td></tr>`}</tbody>
       </table></div>`;
     $("#pAdd").addEventListener("click", () => { store.prestations.push({ id: uid(), libelle: "Nouvelle prestation", detail: "", unite: "forfait", pu: 0 }); save(true); renderPrestations(); });
     $("#pBody").addEventListener("input", (ev) => {
@@ -1215,6 +1407,10 @@ ${lines}
   /* =================== Réglages =================== */
   function renderSettings() {
     const e = store.emetteur;
+    if (!e.sheetKey) {
+      const b = new Uint8Array(18); crypto.getRandomValues(b);
+      e.sheetKey = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join(""); save(true);
+    }
     const f = (id, label, val, opts) => `<div><label for="s_${id}">${label}</label>${opts && opts.area ? `<textarea id="s_${id}" data-s="${id}" placeholder="${esc(opts.ph || "")}">${esc(val)}</textarea>` : `<input id="s_${id}" data-s="${id}" ${opts && opts.type ? `type="${opts.type}" step="any"` : ""} value="${esc(val)}" placeholder="${esc((opts && opts.ph) || "")}">`}${opts && opts.hint ? `<div class="hint">${opts.hint}</div>` : ""}</div>`;
     app.innerHTML = `
       <div class="page-head"><h2>Réglages</h2><div class="spacer"></div><span class="hint">Enregistrement automatique</span></div>
@@ -1254,6 +1450,34 @@ ${lines}
             <div class="row2">${f("plafondCA", "Plafond CA micro (€)", e.plafondCA, { type: "number" })}${f("seuilTva", "Seuil franchise TVA (€)", e.seuilTva, { type: "number" })}</div>
             <div class="hint">Valeurs indicatives pour les prestations de services : vérifiez les montants en vigueur.</div>
           </div></div>
+          <div class="panel"><div class="panel-head">Suivi financier (Google Sheet)</div><div class="panel-body">
+            <div class="hint">Une facture marquée <b>payée</b> ajoute ses lignes à l'onglet « Encaissements » de votre fichier (une ligne par catégorie et type de prestation, choisis sur chaque ligne du document) ; « Annuler le paiement » les retire. Un avoir remboursé s'y ajoute en négatif. Hors connexion, les envois attendent et repartent seuls.</div>
+            <details class="sheet-setup"><summary>Mise en place (une seule fois)</summary>
+              <ol class="hint">
+                <li>Ouvrez le fichier Google Sheet, menu <b>Extensions › Apps Script</b>.</li>
+                <li>Remplacez le contenu de <code>Code.gs</code> par le script ci-dessous (bouton « Copier le script »), puis enregistrez.</li>
+                <li><b>Déployer › Nouveau déploiement</b>, type <b>Application Web</b> : exécuter en tant que <b>Moi</b>, accès <b>Tout le monde</b>. Autorisez l'accès quand Google le demande.</li>
+                <li>Collez l'adresse de l'application Web (elle finit par <code>/exec</code>) ci-dessous, puis « Tester ».</li>
+              </ol>
+              <pre class="sheet-script" id="s_script">${esc(sheetScript())}</pre>
+              <button class="btn btn-sm" id="s_copyScript" type="button" style="align-self:flex-start">📋 Copier le script</button>
+            </details>
+            ${f("sheetUrl", "Adresse du script (application Web)", e.sheetUrl, { ph: "https://script.google.com/macros/s/…/exec" })}
+            <div class="row2">
+              <div><label for="s_sheetCat">Catégorie par défaut</label><select id="s_sheetCat" data-s="sheetCat">${listOptions(sheetCats(), lineCat())}</select></div>
+              <div><label for="s_sheetType">Type par défaut</label><select id="s_sheetType" data-s="sheetType">${listOptions(sheetTypes(), lineTyp())}</select></div>
+            </div>
+            <div class="row2">
+              ${f("sheetCats", "Catégories", e.sheetCats, { area: true, ph: SHEET_CATS.join("\n"), hint: "Une par ligne, comme dans l'onglet « Options des listes déroulantes »." })}
+              ${f("sheetTypes", "Types de prestation", e.sheetTypes, { area: true, ph: SHEET_TYPES.join("\n") })}
+            </div>
+            <div class="hint" id="s_sheetState">${sheetStateHTML()}</div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap">
+              <button class="btn" id="s_sheetTest" type="button">🔌 Tester</button>
+              <button class="btn" id="s_sheetRetry" type="button">↻ Envoyer maintenant</button>
+              <button class="btn" id="s_sheetAll" type="button">↗ Reporter les paiements de ${new Date().getFullYear()}</button>
+            </div>
+          </div></div>
           <div class="panel"><div class="panel-head">Suivi du temps</div><div class="panel-body">
             <div class="hint">${EMBEDDED ? "Reprendre les coordonnées saisies dans les anciens réglages de facturation (version 1.0)." : "Reprendre les coordonnées saisies dans les réglages de DG-Dev Gestion (fichier <code>%APPDATA%\\SuiviTemps\\suivitemps.db</code>)."}</div>
             <button class="btn" id="s_fromTT" type="button" style="align-self:flex-start">⏱ Reprendre les coordonnées</button>
@@ -1279,6 +1503,7 @@ ${lines}
       </div>`;
     const root = $("#settingsForm");
     growAll(root);
+    $(".sheet-setup").addEventListener("toggle", () => growAll(root));
     root.addEventListener("input", (ev) => {
       const k = ev.target.dataset.s; if (!k) return;
       if (ev.target.tagName === "TEXTAREA") autoGrow(ev.target);
@@ -1289,6 +1514,33 @@ ${lines}
       const k = ev.target.dataset.s;
       if (k && ev.target.tagName === "SELECT") { e[k] = ev.target.value; save(true); }
       if (k === "naturesPerso") { $("#s_natureOperation").innerHTML = natureOptions(e.natureOperation); save(true); }
+      if (k === "sheetCats" || k === "sheetTypes") {
+        $("#s_sheetCat").innerHTML = listOptions(sheetCats(), lineCat()); $("#s_sheetType").innerHTML = listOptions(sheetTypes(), lineTyp()); save(true);
+      }
+      if (k === "sheetUrl") {
+        e.sheetUrl = e.sheetUrl.trim(); save(true); $("#s_sheetState").innerHTML = sheetStateHTML();
+        if (e.sheetUrl && !sheetOn()) notify("L'adresse doit être celle de l'application Web du script : elle commence par https://script.google.com/");
+      }
+    });
+    $("#s_copyScript").addEventListener("click", () => {
+      const done = () => toast("Script copié : collez-le dans Apps Script");
+      if (navigator.clipboard) navigator.clipboard.writeText(sheetScript()).then(done).catch(() => selectScript());
+      else selectScript();
+    });
+    const selectScript = () => { const r = document.createRange(); r.selectNodeContents($("#s_script")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); toast("Script sélectionné : Ctrl+C pour le copier"); };
+    $("#s_sheetTest").addEventListener("click", () => {
+      if (!sheetOn()) { notify("Collez d'abord l'adresse de l'application Web du script (https://script.google.com/…/exec)."); return; }
+      sheetPost({ action: "ping" }).then((r) => notify("Les paiements seront reportés dans l'onglet « Encaissements » du fichier « " + (r.fichier || "Google Sheet") + " ».", { tone: "info", title: "Connexion réussie" })).catch((err) => notify("Connexion impossible : " + err.message));
+    });
+    $("#s_sheetRetry").addEventListener("click", () => { if (!store.sheetQueue.length) toast("Rien en attente"); else sheetFlush(); });
+    $("#s_sheetAll").addEventListener("click", async () => {
+      if (!sheetOn()) { notify("Collez d'abord l'adresse de l'application Web du script."); return; }
+      const y = String(new Date().getFullYear());
+      const list = store.docs.filter((d) => (d.type === "facture" || d.type === "avoir") && d.statut === "payee" && d.paiement && String(d.paiement.date).startsWith(y));
+      if (!list.length) { toast("Aucun paiement enregistré en " + y); return; }
+      if (!(await ask("Reporter " + list.length + " paiement(s) de " + y + " ?", "Les lignes de ces documents seront écrites dans l'onglet « Encaissements ». Celles qui y sont déjà (même n° de facture) sont remplacées, pas dupliquées.", { ok: "Reporter" }))) return;
+      list.forEach((d) => { store.sheetQueue = store.sheetQueue.filter((q) => q.numero !== d.numero).concat([{ action: "add", numero: d.numero, rows: sheetRows(d) }]); });
+      save(true); $("#s_sheetState").innerHTML = sheetStateHTML(); sheetFlush();
     });
     $("#s_logo").addEventListener("change", function () {
       const file = this.files[0]; if (!file) return;
@@ -1632,9 +1884,10 @@ ${lines}
         route();
         queued.forEach(billProject);
         queued = [];
+        sheetFlush(true);
       })
       .catch((e) => {
         app.innerHTML = `<div class="notice err">Impossible de lire les données de facturation : ${esc(e.message)}</div>`;
       });
-  } else route();
+  } else { route(); sheetFlush(true); }
 })();
