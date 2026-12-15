@@ -9,7 +9,7 @@ active + détection d'inactivité). Stockage **100 % local** en SQLite, aucune c
 requise.
 
 > 💡 Vous cherchez juste à **utiliser** l'application ? Téléchargez l'installeur prêt à l'emploi
-> depuis la page **[Releases](../../releases)** (`DGDevGestion-Setup-1.1.0.exe`).
+> depuis la page **[Releases](../../releases)** (`DGDevGestion-Setup-1.2.0.exe`).
 
 ---
 
@@ -32,6 +32,14 @@ requise.
 - Les sessions reprises sur une facture (brouillon ou émise) sont marquées et ne sont plus
   proposées ; le récap affiche « déjà facturé / à facturer ».
 - Données de facturation enregistrées dans la même base SQLite (incluses dans la sauvegarde).
+- **Acomptes** : pourcentage réglable (30 % par défaut, modifiable devis par devis). Depuis un
+  devis accepté : « Facture d'acompte », puis « Facture de solde », qui déduit automatiquement
+  les acomptes versés. Mention « Bon pour accord » sur les devis.
+- **Nature de l'opération** (prestation de services, livraison de biens, mixte) sur chaque
+  document, avec des libellés personnalisés dans Réglages.
+- **Rapport d'heures** (CSV) : temps réel et nombre de sessions des documents filtrés. Ces
+  détails ne s'impriment pas sur les factures.
+- La fenêtre suit le thème **clair / sombre** de l'application.
 
 ### 📊 Tableau de bord & exports
 - **Tableau de bord** : statistiques de temps et de montants par projet.
@@ -45,14 +53,17 @@ requise.
 
 ### 💾 Données
 - Base **SQLite** locale : `%APPDATA%\SuiviTemps\suivitemps.db`.
-- **Sauvegarde / restauration** intégrée (Réglages → Base de données).
+- **Sauvegarde automatique** quotidienne de la base (30 dernières gardées) dans
+  `Documents\DG-Dev Gestion\Sauvegardes`, plus une sauvegarde à la demande (Facturation › Réglages).
+- **Archive PDF** automatique de chaque document émis dans `Documents\DG-Dev Gestion\Archives\<année>`.
+- **Sauvegarde / restauration** manuelle (Réglages → Base de données).
 - Les données ne sont **pas** dans le dossier d'installation : désinstaller l'app ne les supprime pas.
 
 ---
 
 ## 💻 Installation (utilisateur)
 
-1. Télécharger **`DGDevGestion-Setup-1.1.0.exe`** depuis les [Releases](../../releases).
+1. Télécharger **`DGDevGestion-Setup-1.2.0.exe`** depuis les [Releases](../../releases).
 2. Double-cliquer dessus. Windows peut afficher « Windows a protégé votre ordinateur »
    (SmartScreen), car l'application n'est pas signée par un éditeur commercial →
    **Informations complémentaires** → **Exécuter quand même**.
@@ -94,7 +105,7 @@ Prérequis : avoir exécuté `publish.ps1`, puis [Inno Setup 6](https://jrsoftwa
 ```powershell
 iscc installer.iss
 ```
-Résultat : `Output\DGDevGestion-Setup-1.1.0.exe`.
+Résultat : `Output\DGDevGestion-Setup-1.2.0.exe`.
 
 ---
 
@@ -125,6 +136,7 @@ Mettez au premier plan le logiciel voulu, lisez le nom affiché, et saisissez-le
   - `Win32.cs` — fenêtre active + inactivité (API Windows)
   - `AutoTracker.cs` — sonde périodique du suivi automatique
   - `BillingSummary.cs` — totaux de facturation pour le tableau de bord
+  - `BackupService.cs` — sauvegarde quotidienne de la base et archives PDF
   - `CsvExport.cs` — export CSV (récap / sessions)
   - `ThemeManager.cs` — thème clair / sombre
   - `HotkeyService.cs` — raccourcis clavier globaux
