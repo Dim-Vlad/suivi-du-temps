@@ -1048,6 +1048,40 @@
     "function reponse(o) {",
     "  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);",
     "}",
+    "",
+    "// Menu « DG-Dev » du fichier.",
+    "function onOpen() {",
+    "  SpreadsheetApp.getUi().createMenu(\"DG-Dev\").addItem(\"Créer l'année suivante\", \"creerAnneeSuivante\").addToUi();",
+    "}",
+    "",
+    "// Recopie le dernier onglet « Bilan AAAA » pour l'année suivante : B4 = nouvelle année,",
+    "// colonne G (Viré au perso) vidée ; la ligne 10 reprend le report de l'année précédente. Les onglets des années passées ne sont pas modifiés.",
+    "function creerAnneeSuivante() {",
+    "  const ss = SpreadsheetApp.getActive();",
+    "  const ui = SpreadsheetApp.getUi();",
+    "  let source = null, annee = 0;",
+    "  ss.getSheets().forEach((s) => {",
+    "    const m = /^Bilan (\\d{4})$/.exec(s.getName());",
+    "    if (m && +m[1] > annee) { annee = +m[1]; source = s; }",
+    "  });",
+    "  if (!source) { ui.alert(\"Aucun onglet « Bilan AAAA » à recopier.\"); return; }",
+    "  const nouvelle = annee + 1, nom = \"Bilan \" + nouvelle;",
+    "  const ok = ui.alert(\"Créer l'onglet « \" + nom + \" » ?\", \"Il reprend la mise en page et les réglages de « \" + source.getName() + \" », avec la colonne « Viré au perso » vide. « \" + source.getName() + \" » n'est pas modifié.\", ui.ButtonSet.OK_CANCEL);",
+    "  if (ok !== ui.Button.OK) return;",
+    "  const copie = source.copyTo(ss).setName(nom);",
+    "  ss.setActiveSheet(copie);",
+    "  ss.moveActiveSheet(source.getIndex());",
+    "  copie.getRange(\"B4\").setValue(nouvelle);",
+    "  copie.getRange(\"G11:G22\").clearContent();",
+    "  // Ajoute l'année aux listes « Année » (Déclarations URSSAF, Vue annuelle).",
+    "  const opt = ss.getSheetByName(\"Options des listes déroulantes\");",
+    "  if (opt) {",
+    "    const annees = opt.getRange(\"E1:E50\").getValues().map((r) => r[0]);",
+    "    const libre = annees.indexOf(\"\");",
+    "    if (annees.indexOf(nouvelle) < 0 && libre >= 0) opt.getRange(libre + 1, 5).setValue(nouvelle);",
+    "  }",
+    "  ui.alert(\"L'onglet « \" + nom + \" » est prêt. L'année \" + nouvelle + \" est ajoutée aux listes « Année ».\");",
+    "}",
     ""
   ].join("\n");
 
@@ -1458,7 +1492,9 @@ ${lines}
                 <li>Remplacez le contenu de <code>Code.gs</code> par le script ci-dessous (bouton « Copier le script »), puis enregistrez.</li>
                 <li><b>Déployer › Nouveau déploiement</b>, type <b>Application Web</b> : exécuter en tant que <b>Moi</b>, accès <b>Tout le monde</b>. Autorisez l'accès quand Google le demande.</li>
                 <li>Collez l'adresse de l'application Web (elle finit par <code>/exec</code>) ci-dessous, puis « Tester ».</li>
+                <li>Rechargez le fichier Google Sheet : le menu <b>DG-Dev › Créer l'année suivante</b> ajoute l'onglet « Bilan » de la nouvelle année.</li>
               </ol>
+              <div class="hint">Après une mise à jour du script : collez-le à nouveau dans <code>Code.gs</code>, puis <b>Déployer › Gérer les déploiements</b>, modifier, version <b>Nouvelle version</b>. L'adresse ne change pas.</div>
               <pre class="sheet-script" id="s_script">${esc(sheetScript())}</pre>
               <button class="btn btn-sm" id="s_copyScript" type="button" style="align-self:flex-start">📋 Copier le script</button>
             </details>

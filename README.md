@@ -9,7 +9,7 @@ active + détection d'inactivité). Stockage **100 % local** en SQLite, aucune c
 requise.
 
 > 💡 Vous cherchez juste à **utiliser** l'application ? Téléchargez l'installeur prêt à l'emploi
-> depuis la page **[Releases](../../releases)** (`DGDevGestion-Setup-1.4.0.exe`).
+> depuis la page **[Releases](../../releases)** (`DGDevGestion-Setup-1.4.1.exe`).
 
 ---
 
@@ -74,7 +74,7 @@ requise.
 
 ## 💻 Installation (utilisateur)
 
-1. Télécharger **`DGDevGestion-Setup-1.4.0.exe`** depuis les [Releases](../../releases).
+1. Télécharger **`DGDevGestion-Setup-1.4.1.exe`** depuis les [Releases](../../releases).
 2. Double-cliquer dessus. Windows peut afficher « Windows a protégé votre ordinateur »
    (SmartScreen), car l'application n'est pas signée par un éditeur commercial →
    **Informations complémentaires** → **Exécuter quand même**.
@@ -116,7 +116,7 @@ Prérequis : avoir exécuté `publish.ps1`, puis [Inno Setup 6](https://jrsoftwa
 ```powershell
 iscc installer.iss
 ```
-Résultat : `Output\DGDevGestion-Setup-1.4.0.exe`.
+Résultat : `Output\DGDevGestion-Setup-1.4.1.exe`.
 
 ---
 
