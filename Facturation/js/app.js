@@ -595,6 +595,7 @@
     save();
   }
 
+  let suiviTauxOpen = false;
   function renderSuivi() {
     const y = suiviYear, D = suiviData(y), first = suiviYears()[0];
     const now = new Date(), curY = now.getFullYear(), curM = now.getMonth();
@@ -616,7 +617,7 @@
         <div class="spacer"></div>
         <button class="btn" id="suExport" type="button">⬇ Exporter ${y} (Excel / CSV)</button>
       </div>
-      ${D.missing.length ? `<div class="notice warn" style="margin-bottom:14px">Aucun taux pour la catégorie ${D.missing.map((c) => "« " + esc(c) + " »").join(", ")} : ses cotisations comptent pour 0. <a href="#/reglages">Compléter les taux</a>.</div>` : ""}
+      ${D.missing.length ? `<div class="notice warn" style="margin-bottom:14px">Aucun taux pour la catégorie ${D.missing.map((c) => "« " + esc(c) + " »").join(", ")} : ses cotisations comptent pour 0. <a href="#" id="suGoTaux">Compléter les taux</a>.</div>` : ""}
       <div class="kpis">
         <div class="kpi"><div class="k-lbl">Encaissé en ${y}</div><div class="k-val">${euro(D.tot.ca)}</div><div class="k-sub">factures payées, avoirs déduits</div></div>
         <div class="kpi"><div class="k-lbl">URSSAF${D.cfg.vl ? " + impôt" : ""}</div><div class="k-val">${euro(aPayer)}</div><div class="k-sub">${D.cfg.vl ? "cotisations " + euro(D.tot.u) + " · impôt " + euro(D.tot.vl) : "cotisations sur l'encaissé"}</div></div>
@@ -645,7 +646,7 @@
             <tr class="su-total"><td>Total ${y}</td><td class="r num">${euro(D.tot.ca)}</td><td class="r num">${euro(D.tot.u)}</td><td class="r num">${euro(D.tot.vl)}</td><td class="r num">${euro(D.tot.res)}</td><td class="r num">${euro(D.tot.dispo)}</td><td class="r num">${euro(D.tot.vire)}</td><td class="r num">${euro(D.reste)}</td><td></td></tr>
           </tbody>
         </table></div>
-        <div class="panel-body"><div class="hint">Viré au perso depuis le début : <b>${euro(round2(vireAvant + D.tot.vire))}</b>. Les montants viennent des factures marquées payées (à leur date de paiement) et des avoirs remboursés ; les taux se règlent dans <a href="#/reglages">Réglages › Suivi financier</a>.</div></div>
+        <div class="panel-body"><div class="hint">Viré au perso depuis le début : <b>${euro(round2(vireAvant + D.tot.vire))}</b>. Les montants viennent des factures marquées payées (à leur date de paiement) et des avoirs remboursés ; les taux se règlent dans « Catégories et taux » en bas de page.</div></div>
       </div>
       <div class="panel" style="margin-top:18px">
         <div class="panel-head">À déclarer à l'URSSAF (${y})</div>
@@ -656,7 +657,25 @@
           <tr class="su-total"><td>Total ${y}</td>${D.cats.map((c) => `<td class="r num">${euro(round2(D.months.reduce((a, m) => a + (m.cats[c] || 0), 0)))}</td>`).join("")}<td class="r num">${euro(D.tot.ca)}</td></tr></tbody>
         </table></div>
         <div class="panel-body"><div class="hint">Chiffre d'affaires encaissé par catégorie, à reporter sur votre déclaration mensuelle ou trimestrielle (autoentrepreneur.urssaf.fr).</div></div>` : `<div class="empty">Aucun encaissement en ${y}.</div>`}
-      </div>`;
+      </div>
+      <details class="panel fold" id="suTaux" style="margin-top:18px" ${suiviTauxOpen || D.missing.length ? "open" : ""}><summary class="panel-head">Catégories et taux<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
+        <div class="hint">Chaque ligne de facture porte une <b>catégorie</b> et un <b>type</b>, choisis dans l'éditeur. Les modifications sont enregistrées tout de suite.</div>
+        <div class="row2">
+          <div><label for="suCat">Catégorie par défaut</label><select id="suCat">${listOptions(sheetCats(), lineCat())}</select></div>
+          <div><label for="suTyp">Type par défaut</label><select id="suTyp">${listOptions(sheetTypes(), lineTyp())}</select></div>
+        </div>
+        <div class="row2">
+          <div><label for="suCats">Catégories</label><textarea id="suCats" placeholder="${esc(SHEET_CATS.join("\n"))}">${esc(store.emetteur.sheetCats || "")}</textarea><div class="hint">Une par ligne.</div></div>
+          <div><label for="suTyps">Types de prestation</label><textarea id="suTyps" placeholder="${esc(SHEET_TYPES.join("\n"))}">${esc(store.emetteur.sheetTypes || "")}</textarea></div>
+        </div>
+        <div><label>Taux par catégorie (% de l'encaissé)</label>
+          <table class="table taux-table"><thead><tr><th>Catégorie</th><th class="r">URSSAF</th><th class="r">Impôt (VL)</th></tr></thead><tbody>${sheetCats().map((c) => {
+            const t = (store.emetteur.taux || {})[c] || {}, v = (x) => (x === undefined || x === null || x === "" ? "" : x);
+            return `<tr><td>${esc(c)}</td><td class="r"><input class="cell" type="number" step="any" min="0" data-taux="${esc(c)}" data-tk="u" value="${v(t.u)}" placeholder="0"></td><td class="r"><input class="cell" type="number" step="any" min="0" data-taux="${esc(c)}" data-tk="vl" value="${v(t.vl)}" placeholder="0"></td></tr>`;
+          }).join("")}</tbody></table>
+          <div class="hint">URSSAF : cotisations sociales + formation professionnelle. Impôt (VL) : versement libératoire, compté seulement les années où la case est cochée. Pendant l'ACRE, saisissez les taux réduits. Vérifiez les taux en vigueur sur urssaf.fr.</div>
+        </div>
+      </div></details>`;
 
     $("#suYear").addEventListener("change", (ev) => { suiviYear = +ev.target.value; renderSuivi(); });
     $("#suNext").addEventListener("click", () => {
@@ -666,7 +685,7 @@
     });
     $("#suVl").addEventListener("change", (ev) => { setSuivi(y, { vl: ev.target.checked }); renderSuivi(); });
     const rerender = () => requestAnimationFrame(() => {
-      const a = document.activeElement, keep = a && a.dataset ? (a.dataset.vire !== undefined ? '[data-vire="' + a.dataset.vire + '"]' : a.id ? "#" + a.id : null) : null;
+      const a = document.activeElement, keep = a && a.dataset ? (a.dataset.vire !== undefined ? '[data-vire="' + a.dataset.vire + '"]' : a.dataset.taux !== undefined ? '[data-taux="' + CSS.escape(a.dataset.taux) + '"][data-tk="' + a.dataset.tk + '"]' : a.id ? "#" + a.id : null) : null;
       renderSuivi();
       if (keep && $(keep)) { $(keep).focus(); if ($(keep).select) $(keep).select(); }
     });
@@ -679,6 +698,21 @@
       setSuivi(y, { vire: v }); rerender();
     }));
     $("#suExport").addEventListener("click", () => exportSuivi(y));
+    // Catégories et taux : enregistrés directement dans les réglages de l'émetteur
+    const se = store.emetteur;
+    $("#suTaux").addEventListener("toggle", (ev) => { suiviTauxOpen = ev.target.open; });
+    if ($("#suGoTaux")) $("#suGoTaux").addEventListener("click", (ev) => { ev.preventDefault(); $("#suTaux").open = true; $("#suTaux").scrollIntoView({ behavior: "smooth" }); });
+    $("#suCat").addEventListener("change", (ev) => { se.sheetCat = ev.target.value; save(true); });
+    $("#suTyp").addEventListener("change", (ev) => { se.sheetType = ev.target.value; save(true); });
+    $$("#suCats, #suTyps").forEach((ta) => { autoGrow(ta); ta.addEventListener("input", () => autoGrow(ta)); });
+    $("#suCats").addEventListener("change", (ev) => { se.sheetCats = ev.target.value; save(true); rerender(); });
+    $("#suTyps").addEventListener("change", (ev) => { se.sheetTypes = ev.target.value; save(true); rerender(); });
+    $$("[data-taux]").forEach((inp) => inp.addEventListener("change", () => {
+      se.taux = se.taux || {};
+      const t = se.taux[inp.dataset.taux] = Object.assign({ u: 0, vl: 0 }, se.taux[inp.dataset.taux]);
+      t[inp.dataset.tk] = num(inp.value);
+      save(true); rerender();
+    }));
     $$("[data-exp]").forEach((b) => b.addEventListener("click", () => exportSuivi(y, +b.dataset.exp)));
   }
 
@@ -1711,10 +1745,6 @@ ${lines}
     if (!setDraft) setDraft = clone(se);
     const e = setDraft;
     /* Section repliable : fermée par défaut, l'état ouvert est gardé tant que l'application tourne. */
-    const tauxRows = () => sheetCats().map((c) => {
-      const t = (e.taux || {})[c] || {}, v = (x) => (x === undefined || x === null || x === "" ? "" : x);
-      return `<tr><td>${esc(c)}</td><td class="r"><input class="cell" type="number" step="any" min="0" data-taux="${esc(c)}" data-tk="u" value="${v(t.u)}" placeholder="0"></td><td class="r"><input class="cell" type="number" step="any" min="0" data-taux="${esc(c)}" data-tk="vl" value="${v(t.vl)}" placeholder="0"></td></tr>`;
-    }).join("");
         const f = (id, label, val, opts) => `<div><label for="s_${id}">${label}</label>${opts && opts.area ? `<textarea id="s_${id}" data-s="${id}" placeholder="${esc(opts.ph || "")}">${esc(val)}</textarea>` : `<input id="s_${id}" data-s="${id}" ${opts && opts.type ? `type="${opts.type}" step="any"` : ""} value="${esc(val)}" placeholder="${esc((opts && opts.ph) || "")}">`}${opts && opts.hint ? `<div class="hint">${opts.hint}</div>` : ""}</div>`;
     app.innerHTML = `
       <div class="page-head sticky"><h2>Réglages</h2>
@@ -1724,7 +1754,7 @@ ${lines}
         <button class="btn btn-primary" id="s_save" type="button" title="Ctrl+S">💾 Enregistrer</button></div>
       <div class="grid2" id="settingsForm">
         <div style="display:flex; flex-direction:column; gap:18px">
-          <details class="panel fold" data-fold="entreprise" ${foldsOpen.has("entreprise") ? "open" : ""}><summary class="panel-head">Mon entreprise (émetteur)<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
+          <div class="panel"><div class="panel-head">Mon entreprise (émetteur)</div><div class="panel-body">
             <div><label>Logo</label><div class="field-logo"><img id="s_logoPrev" src="${esc(e.logo || DEFAULT_LOGO)}" alt=""><input type="file" id="s_logo" accept="image/*"><button class="btn btn-sm" id="s_logoReset" type="button">Par défaut</button></div></div>
             ${f("nom", "Nom (avec la mention « EI »)", e.nom, { hint: "Obligatoire pour une entreprise individuelle : nom et prénom suivis de « EI » ou « Entrepreneur individuel »." })}
             ${f("tagline", "Nom commercial / sous-titre", e.tagline)}
@@ -1733,14 +1763,14 @@ ${lines}
             <div class="row2">${f("email", "E-mail", e.email)}${f("tel", "Téléphone", e.tel)}</div>
             ${f("site", "Site web", e.site)}
             ${f("assurance", "Assurance RC Pro (optionnel)", e.assurance, { ph: "Assureur, n° de contrat, zone couverte" })}
-          </div></details>
+          </div></div>
           <details class="panel fold" data-fold="banque" ${foldsOpen.has("banque") ? "open" : ""}><summary class="panel-head">Coordonnées bancaires<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
             ${f("iban", "IBAN", e.iban)}
             <div class="row2">${f("bic", "BIC", e.bic)}${f("banque", "Banque", e.banque)}</div>
           </div></details>
         </div>
         <div style="display:flex; flex-direction:column; gap:18px">
-          <details class="panel fold" data-fold="facturation" ${foldsOpen.has("facturation") ? "open" : ""}><summary class="panel-head">Facturation par défaut<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
+          <div class="panel"><div class="panel-head">Facturation par défaut</div><div class="panel-body">
             <div class="row2">
               <div><label for="s_regime">Régime de TVA</label><select id="s_regime" data-s="regime"><option value="franchise" ${e.regime === "franchise" ? "selected" : ""}>Franchise en base (art. 293 B)</option><option value="tva" ${e.regime === "tva" ? "selected" : ""}>Assujetti à la TVA</option></select></div>
               ${f("tauxTva", "Taux de TVA (%)", e.tauxTva, { type: "number" })}
@@ -1753,28 +1783,13 @@ ${lines}
             ${f("naturesPerso", "Natures de l'opération personnalisées", e.naturesPerso || "", { area: true, ph: "Une par ligne, ex. :\nPrestation de services — développement web", hint: "S'ajoutent aux 3 choix légaux (prestation de services, livraison de biens, mixte) dans les listes déroulantes." })}
             ${f("conditions", "Conditions de règlement", e.conditions, { area: true })}
             ${f("mentions", "Mentions supplémentaires (bas de page)", e.mentions, { area: true, hint: "Les mentions légales (TVA, pénalités, indemnité de 40 €, EI, SIRET) sont ajoutées automatiquement." })}
-          </div></details>
+          </div></div>
           <details class="panel fold" data-fold="seuils" ${foldsOpen.has("seuils") ? "open" : ""}><summary class="panel-head">Seuils suivis au tableau de bord<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
             <div class="hint">Deux activités : les <b>prestations de services</b> ont leur propre plafond, et le <b>total</b> (ventes de marchandises + services) ne doit pas dépasser celui des ventes.</div>
             <div class="row2">${f("plafondCA", "Plafond micro : services (€)", e.plafondCA, { type: "number" })}${f("plafondVente", "Plafond micro : total ventes + services (€)", e.plafondVente, { type: "number" })}</div>
             <div class="row2">${f("seuilTva", "Franchise TVA : services (€)", e.seuilTva, { type: "number" })}${f("seuilTvaVente", "Franchise TVA : total ventes + services (€)", e.seuilTvaVente, { type: "number" })}</div>
             ${f("venteCats", "Catégories comptées comme ventes de marchandises", e.venteCats || "", { area: true, ph: "Vente de matériel", hint: "Une par ligne, parmi les catégories du suivi financier (choisies sur chaque ligne de facture). Les autres catégories comptent comme services." })}
             <div class="hint">Valeurs indicatives (2026) : vérifiez les montants en vigueur sur urssaf.fr.</div>
-          </div></details>
-          <details class="panel fold" data-fold="sheet" ${foldsOpen.has("sheet") ? "open" : ""}><summary class="panel-head">Suivi financier<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
-            <div class="hint">Chaque ligne de facture porte une <b>catégorie</b> et un <b>type</b>. La page <a href="#/suivi">Suivi financier</a> en tire, mois par mois, l'encaissé, les cotisations URSSAF, l'impôt (versement libératoire) et ce qui reste disponible.</div>
-            <div class="row2">
-              <div><label for="s_sheetCat">Catégorie par défaut</label><select id="s_sheetCat" data-s="sheetCat">${listOptions(sheetCats(), lineCat())}</select></div>
-              <div><label for="s_sheetType">Type par défaut</label><select id="s_sheetType" data-s="sheetType">${listOptions(sheetTypes(), lineTyp())}</select></div>
-            </div>
-            <div class="row2">
-              ${f("sheetCats", "Catégories", e.sheetCats, { area: true, ph: SHEET_CATS.join("\n"), hint: "Une par ligne (les mêmes que l'onglet « Options des listes déroulantes » si vous utilisez le Google Sheet)." })}
-              ${f("sheetTypes", "Types de prestation", e.sheetTypes, { area: true, ph: SHEET_TYPES.join("\n") })}
-            </div>
-            <div><label>Taux par catégorie (% de l'encaissé)</label>
-              <table class="table taux-table"><thead><tr><th>Catégorie</th><th class="r">URSSAF</th><th class="r">Impôt (VL)</th></tr></thead><tbody id="s_tauxBody">${tauxRows()}</tbody></table>
-              <div class="hint">URSSAF : cotisations sociales + formation professionnelle. Impôt (VL) : versement libératoire, compté seulement les années où vous l'avez choisi (case sur la page Suivi financier). Pendant l'ACRE, saisissez les taux réduits. Vérifiez les taux en vigueur sur urssaf.fr.</div>
-            </div>
           </div></details>
           <details class="panel fold" data-fold="sheet" ${foldsOpen.has("sheet") ? "open" : ""}><summary class="panel-head">Google Sheet (optionnel)<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
             <div class="hint">Une facture marquée <b>payée</b> ajoute ses lignes à l'onglet « Encaissements » de votre fichier (une ligne par catégorie et type de prestation, choisis sur chaque ligne du document) ; « Annuler le paiement » les retire. Un avoir remboursé s'y ajoute en négatif. Hors connexion, les envois attendent et repartent seuls.</div>
@@ -1828,13 +1843,6 @@ ${lines}
     growAll(root);
     $(".sheet-setup").addEventListener("toggle", () => growAll(root));
     root.addEventListener("input", (ev) => {
-      const c = ev.target.dataset.taux;
-      if (c !== undefined) {
-        e.taux = e.taux || {};
-        const t = e.taux[c] = Object.assign({ u: 0, vl: 0 }, e.taux[c]);
-        t[ev.target.dataset.tk] = num(ev.target.value);
-        dirtyUI(); return;
-      }
       const k = ev.target.dataset.s; if (!k) return;
       if (ev.target.tagName === "TEXTAREA") autoGrow(ev.target);
       e[k] = ev.target.type === "number" ? num(ev.target.value) : ev.target.value;
@@ -1844,10 +1852,6 @@ ${lines}
       const k = ev.target.dataset.s;
       if (k && ev.target.tagName === "SELECT") e[k] = ev.target.value;
       if (k === "naturesPerso") $("#s_natureOperation").innerHTML = natureOptions(e.natureOperation);
-      if (k === "sheetCats" || k === "sheetTypes") {
-        $("#s_sheetCat").innerHTML = listOptions(sheetCats(), lineCat()); $("#s_sheetType").innerHTML = listOptions(sheetTypes(), lineTyp());
-        $("#s_tauxBody").innerHTML = tauxRows();
-      }
       if (k === "sheetUrl") {
         e.sheetUrl = e.sheetUrl.trim(); ev.target.value = e.sheetUrl;
         if (e.sheetUrl && !/^https:\/\/script\.google\.com\//i.test(e.sheetUrl)) notify("L'adresse doit être celle de l'application Web du script : elle commence par https://script.google.com/");
