@@ -9,7 +9,7 @@ active + détection d'inactivité). Stockage **100 % local** en SQLite, aucune c
 requise.
 
 > 💡 Vous cherchez juste à **utiliser** l'application ? Téléchargez l'installeur prêt à l'emploi
-> depuis la page **[Releases](../../releases)** (`DGDevGestion-Setup-1.3.0.exe`).
+> depuis la page **[Releases](../../releases)** (`DGDevGestion-Setup-1.3.1.exe`).
 
 ---
 
@@ -26,7 +26,7 @@ requise.
 ### 🧾 Facturation
 - Fenêtre **🧾 Facturation** (outil web « Facturation DG-Dev » intégré via WebView2) :
   **devis, factures et avoirs**, clients, catalogue de prestations, numérotation continue
-  (F/D/A + année), documents émis verrouillés, suivi des paiements, export PDF A4.
+  (F/D/A + année), documents émis verrouillés, suivi des paiements, export PDF A4 paginé (« Page 1 / 2 »).
 - **Import des heures** : bouton « Facturer les heures… » du récap → facture pré-remplie avec les
   sessions non facturées du projet (regroupement par tâche, jour ou semaine, arrondi au choix).
 - Les sessions reprises sur une facture (brouillon ou émise) sont marquées et ne sont plus
@@ -69,7 +69,7 @@ requise.
 
 ## 💻 Installation (utilisateur)
 
-1. Télécharger **`DGDevGestion-Setup-1.3.0.exe`** depuis les [Releases](../../releases).
+1. Télécharger **`DGDevGestion-Setup-1.3.1.exe`** depuis les [Releases](../../releases).
 2. Double-cliquer dessus. Windows peut afficher « Windows a protégé votre ordinateur »
    (SmartScreen), car l'application n'est pas signée par un éditeur commercial →
    **Informations complémentaires** → **Exécuter quand même**.
@@ -111,7 +111,7 @@ Prérequis : avoir exécuté `publish.ps1`, puis [Inno Setup 6](https://jrsoftwa
 ```powershell
 iscc installer.iss
 ```
-Résultat : `Output\DGDevGestion-Setup-1.3.0.exe`.
+Résultat : `Output\DGDevGestion-Setup-1.3.1.exe`.
 
 ---
 

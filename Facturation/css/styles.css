@@ -98,6 +98,8 @@ a{color:var(--accent)}
 .panel-head .spacer{flex:1}
 .panel-body{padding:16px; display:flex; flex-direction:column; gap:13px}
 .sidebar{position:sticky; top:66px; display:flex; flex-direction:column; gap:18px; max-height:calc(100vh - 80px); overflow:auto; padding-bottom:4px}
+/* Colonne défilante : ses cadres gardent leur hauteur (sinon le cadre Règlement était écrasé à 0). */
+.sidebar>*{flex-shrink:0}
 @media (max-width:900px){ .sidebar{position:static; max-height:none} }
 fieldset{border:0; margin:0; padding:0; min-width:0; display:flex; flex-direction:column; gap:18px}
 
@@ -273,13 +275,14 @@ table.fac-lignes .detail.l-remise{color:var(--p-accent); font-weight:600}
 
 /* ====== Impression : seul le document sort ====== */
 @media print{
-  @page{size:A4; margin:0}
+  /* Marges de page (répétées sur chaque page) et numérotation « Page X / Y » en bas à droite. */
+  @page{size:A4; margin:10mm 12mm 12mm; @bottom-right{content:"Page " counter(page) " / " counter(pages); font:8pt Arial,sans-serif; color:#8a8f9c; vertical-align:top; padding-top:3mm}}
   body{background:#fff}
   .toolbar,.sidebar,.no-print,.page-head,.modal-back,.dlg-back,.toast{display:none !important}
   .page{padding:0; margin:0; max-width:none}
   .wrap{display:block}
   .paper-scroll{overflow:visible}
-  .facture{width:auto; min-height:auto; margin:0; box-shadow:none; padding:10mm 12mm; -webkit-box-decoration-break:clone; box-decoration-break:clone}
+  .facture{width:auto; min-height:auto; margin:0; box-shadow:none; padding:0}
   table.fac-lignes td{padding:6px 9px}
   .fac-paiement{margin-top:16px}
   .fac-mentions{margin-top:14px}
