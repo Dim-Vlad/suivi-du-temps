@@ -586,6 +586,7 @@
         <div class="sidebar">
           ${locked ? `<div class="notice">${isD ? "Devis finalisé" : "Document émis"} : son contenu est verrouillé (obligation de numérotation continue). ${isF ? "Pour corriger une facture émise, créez un avoir puis une nouvelle facture." : ""}</div>` : ""}
           ${(isF || isA) && locked ? paymentPanel(doc) : ""}
+          ${(isF || isA) && !locked ? `<div class="notice">Brouillon : ${isA ? "l'avoir" : "la facture"} n'a pas encore de numéro. Cliquez sur « Émettre ${isA ? "l'avoir" : "la facture"} » pour ${isA ? "pouvoir ensuite enregistrer le remboursement" : "pouvoir ensuite la marquer comme payée"}.</div>` : ""}
           <fieldset id="docForm" ${locked ? "disabled" : ""}>
             <div class="panel">
               <div class="panel-head">${t.label}</div>
@@ -800,6 +801,8 @@
     if (errs.length) { notify("Avant d'émettre, il faut :\n• " + errs.join("\n• "), { title: "Document incomplet" }); return; }
     const lastDate = store.docs.filter((d) => d.type === doc.type && d.numero && d.date.slice(0, 4) === doc.date.slice(0, 4)).map((d) => d.date).sort().pop();
     if (lastDate && doc.date < lastDate && !(await ask("Date antérieure", "Un document de la même série est daté du " + frDate(lastDate) + ", après celui-ci. La numérotation doit suivre l'ordre chronologique.\nÉmettre quand même ?", { ok: "Émettre quand même", tone: "warn" }))) return;
+    const fxErrs = EMBEDDED ? fxMissing(doc) : [];
+    if (fxErrs.length && !(await ask("Facture électronique incomplète", "Le PDF sera une facture simple, pas une facture électronique Factur-X, car il manque :\n• " + fxErrs.join("\n• ") + "\n\nVos informations et celles du client sont figées à l'émission : complétez-les d'abord si besoin.", { ok: "Émettre quand même", tone: "warn" }))) return;
     const numero = nextNumber(doc.type, doc.date);
     const verb = doc.type === "devis" ? "Finaliser ce devis" : "Émettre ce document";
     if (!(await ask(verb + " ?", "Il portera le numéro " + numero + " et ne sera plus modifiable ensuite.", { ok: doc.type === "devis" ? "Finaliser" : "Émettre" }))) return;
@@ -821,9 +824,9 @@
   function archivePdf(doc) {
     if (!EMBEDDED) return;
     setTimeout(() => {
-      rpc("archivePdf", { title: printTitle(doc), year: (doc.date || "").slice(0, 4) })
+      rpc("archivePdf", { title: printTitle(doc), year: (doc.date || "").slice(0, 4), xml: fxXmlFor(doc) })
         .then(() => toast("Copie PDF archivée"))
-        .catch((e) => toast("⚠ Archive PDF impossible : " + e.message, 5000));
+        .catch((e) => toast("⚠ Archive : " + pdfError(e), 6000));
     }, 400);
   }
 
@@ -924,15 +927,15 @@
           <h2>${TYPES[doc.type].label}</h2>
           <div class="fac-num">${doc.numero ? "N° " + esc(doc.numero) : "Brouillon — non numéroté"}</div>
           <div class="dates">${dates.join("<br>")}</div>
+          <div class="fac-client"><div class="box">
+            <div class="lbl">${isD ? "Client" : isA ? "Avoir au bénéfice de" : "Facturé à"}</div>
+            <div class="nom">${esc(c.nom || "—")}</div>
+            ${c.contact ? `<div class="adr">À l'attention de ${esc(c.contact)}</div>` : ""}
+            <div class="adr">${esc(c.adresse || "")}</div>
+            <div class="adr">${esc([c.siren ? "SIREN/SIRET : " + c.siren : "", c.tva ? "TVA intracom. : " + c.tva : ""].filter(Boolean).join("\n"))}</div>
+          </div></div>
         </div>
       </div>
-      <div class="fac-client"><div class="box">
-        <div class="lbl">${isD ? "Client" : isA ? "Avoir au bénéfice de" : "Facturé à"}</div>
-        <div class="nom">${esc(c.nom || "—")}</div>
-        ${c.contact ? `<div class="adr">À l'attention de ${esc(c.contact)}</div>` : ""}
-        <div class="adr">${esc(c.adresse || "")}</div>
-        <div class="adr">${esc([c.siren ? "SIREN/SIRET : " + c.siren : "", c.tva ? "TVA intracom. : " + c.tva : ""].filter(Boolean).join("\n"))}</div>
-      </div></div>
       ${doc.objet ? `<div class="fac-objet"><b>Objet :</b> ${esc(doc.objet)}</div>` : ""}
       ${isA ? "" : `<div class="fac-objet" style="margin-top:-6px; font-size:11px; color:#6b7188">Nature de l'opération : ${esc(natureText(doc.nature || e.natureOperation || NATURES[0]))}</div>`}
       <table class="fac-lignes">
@@ -952,17 +955,158 @@
     </div>`;
   }
 
+  /* =================== Factur-X (facture électronique, profil EN 16931) =================== */
+  const FX_TYPES = { facture: "380", avoir: "381" };
+  const FX_UNITS = { h: "HUR", jour: "DAY", mois: "MON", an: "ANN" };
+  const digits = (s) => String(s || "").replace(/\D/g, "");
+  const sirenOf = (s) => { const d = digits(s); return d.length === 9 || d.length === 14 ? d.slice(0, 9) : ""; };
+  /* Adresse saisie sur plusieurs lignes : la ligne « 75001 Paris » donne le code postal et la ville. */
+  function parseAdresse(txt) {
+    const lines = String(txt || "").split("\n").map((s) => s.trim()).filter(Boolean);
+    const i = lines.findIndex((l) => /^\d{5}\s+\S/.test(l));
+    if (i < 0) return null;
+    const m = lines[i].match(/^(\d{5})\s+(.+)$/);
+    const rest = lines.filter((_, k) => k !== i && !/^france$/i.test(lines[k]));
+    return { cp: m[1], ville: m[2], l1: rest[0] || "", l2: rest.slice(1).join(", ") };
+  }
+  /* Ce qui manque pour produire une facture Factur-X conforme (liste vide = c'est bon). */
+  function facturXCheck(doc) {
+    const e = emetteurOf(doc), c = clientOf(doc) || {}, errs = [];
+    if (!FX_TYPES[doc.type]) return ["seules les factures et les avoirs sont concernés"];
+    if (doc.statut === "brouillon") errs.push("émettre le document (il n'a pas encore de numéro)");
+    if (c.type === "part") errs.push("le client est un particulier : la facture électronique ne concerne que les clients professionnels");
+    if (digits(e.siret).length !== 14) errs.push("votre SIRET (14 chiffres) dans les Réglages");
+    if (!parseAdresse(e.adresse)) errs.push("votre adresse dans les Réglages, avec une ligne « code postal + ville » (ex. 75001 Paris)");
+    if (c.type !== "part") {
+      if (!sirenOf(c.siren)) errs.push("le SIREN ou SIRET du client (fiche client)");
+      if (!parseAdresse(c.adresse)) errs.push("l'adresse du client, avec une ligne « code postal + ville »");
+    }
+    if (docRegime(doc).regime === "tva" && !e.tvaIntra) errs.push("votre n° de TVA intracommunautaire (régime TVA)");
+    if (doc.type === "avoir" && !(doc.refId && getDoc(doc.refId) && getDoc(doc.refId).numero)) errs.push("la facture d'origine de l'avoir");
+    if (!doc.lignes.some((l) => lineAmount(l))) errs.push("au moins une ligne chiffrée");
+    return errs;
+  }
+  /* Ce qui manque pour une facture ou un avoir à un client professionnel (rien pour un particulier ou un devis).
+     Le numéro n'est pas compté : il est attribué à l'émission. */
+  function fxMissing(doc) {
+    if (!FX_TYPES[doc.type] || (clientOf(doc) || {}).type === "part") return [];
+    return facturXCheck(doc).filter((m) => !/numéro/.test(m));
+  }
+  /* XML à joindre au PDF, ou "" si le document ne peut pas être une facture électronique. */
+  function fxXmlFor(doc) {
+    if (!FX_TYPES[doc.type] || (clientOf(doc) || {}).type === "part" || facturXCheck(doc).length) return "";
+    try { return facturXML(doc); } catch (e) { console.error(e); return ""; }
+  }
+  /* XML CII (Cross Industry Invoice) embarqué dans le PDF/A-3 sous le nom factur-x.xml. */
+  function facturXML(doc) {
+    const e = emetteurOf(doc), c = clientOf(doc) || {};
+    const x = (s) => esc(String(s == null ? "" : s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ""));
+    const amt = (n) => round2(n).toFixed(2);
+    const qty = (n) => String(Math.round(n * 10000) / 10000);
+    const d102 = (iso) => `<udt:DateTimeString format="102">${String(iso).slice(0, 10).replace(/-/g, "")}</udt:DateTimeString>`;
+    const r = docRegime(doc), franchise = r.regime !== "tva", taux = franchise ? 0 : num(r.taux);
+    const cat = franchise ? "E" : "S";
+    const exo = franchise ? "<ram:ExemptionReason>TVA non applicable, art. 293 B du CGI</ram:ExemptionReason>" : "";
+    const exoCode = franchise ? "<ram:ExemptionReasonCode>VATEX-FR-FRANCHISE</ram:ExemptionReasonCode>" : "";
+    const lineTax = `<ram:ApplicableTradeTax><ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>${cat}</ram:CategoryCode><ram:RateApplicablePercent>${amt(taux)}</ram:RateApplicablePercent></ram:ApplicableTradeTax>`;
+    const ref = doc.refId ? getDoc(doc.refId) : null;
+    const nature = doc.nature || e.natureOperation || NATURES[0];
+    // Cadre de facturation (BT-23) : 1 = facture classique, 4 = facture définitive après acompte(s).
+    const final = doc.type === "facture" && !doc.acompteDe && doc.lignes.some((l) => lineAmount(l) < 0);
+    const cadre = (/mixte/i.test(nature) ? "M" : /bien/i.test(nature) ? "B" : "S") + (final ? "4" : "1");
+    const typeCode = doc.type === "facture" && doc.acompteDe ? "386" : FX_TYPES[doc.type];
+
+    // Lignes : quantité négative pour les lignes en moins (ex. acompte déjà versé), le prix restant positif.
+    let lineSum = 0, n = 0;
+    const lines = doc.lignes.filter((l) => l.desc || lineAmount(l)).map((l) => {
+      let q = num(l.qte), pu = num(l.pu);
+      if (pu < 0) { pu = -pu; q = -q; }
+      const rem = lineGross(l) > 0 ? lineRemise(l) : 0;
+      const total = round2(q * pu - rem);
+      lineSum = round2(lineSum + total);
+      const allow = rem ? `<ram:SpecifiedTradeAllowanceCharge><ram:ChargeIndicator><udt:Indicator>false</udt:Indicator></ram:ChargeIndicator>${l.remiseType !== "eur" ? `<ram:CalculationPercent>${qty(lineRemisePct(l))}</ram:CalculationPercent><ram:BasisAmount>${amt(lineGross(l))}</ram:BasisAmount>` : ""}<ram:ActualAmount>${amt(rem)}</ram:ActualAmount><ram:Reason>Remise</ram:Reason></ram:SpecifiedTradeAllowanceCharge>` : "";
+      return `<ram:IncludedSupplyChainTradeLineItem>
+<ram:AssociatedDocumentLineDocument><ram:LineID>${++n}</ram:LineID></ram:AssociatedDocumentLineDocument>
+<ram:SpecifiedTradeProduct><ram:Name>${x(l.desc || "—")}</ram:Name>${l.detail ? `<ram:Description>${x(l.detail)}</ram:Description>` : ""}</ram:SpecifiedTradeProduct>
+<ram:SpecifiedLineTradeAgreement><ram:NetPriceProductTradePrice><ram:ChargeAmount>${qty(pu)}</ram:ChargeAmount></ram:NetPriceProductTradePrice></ram:SpecifiedLineTradeAgreement>
+<ram:SpecifiedLineTradeDelivery><ram:BilledQuantity unitCode="${FX_UNITS[l.unite] || "C62"}">${qty(q)}</ram:BilledQuantity></ram:SpecifiedLineTradeDelivery>
+<ram:SpecifiedLineTradeSettlement>${lineTax}${allow}<ram:SpecifiedTradeSettlementLineMonetarySummation><ram:LineTotalAmount>${amt(total)}</ram:LineTotalAmount></ram:SpecifiedTradeSettlementLineMonetarySummation></ram:SpecifiedLineTradeSettlement>
+</ram:IncludedSupplyChainTradeLineItem>`;
+    }).join("\n");
+
+    const remise = remiseOf(doc);
+    const basis = round2(lineSum - remise);
+    const tva = franchise ? 0 : round2(basis * taux / 100);
+    const grand = round2(basis + tva);
+
+    const party = (p) => {
+      const a = parseAdresse(p.adresse) || {};
+      const siret = digits(p.siret), siren = sirenOf(p.siret);
+      const elec = (p.adresseElec || "").trim() || siren;
+      return `${siret.length === 14 ? `<ram:GlobalID schemeID="0009">${siret}</ram:GlobalID>` : ""}<ram:Name>${x(p.nom)}</ram:Name>`
+        + (siren ? `<ram:SpecifiedLegalOrganization><ram:ID schemeID="0002">${siren}</ram:ID></ram:SpecifiedLegalOrganization>` : "")
+        + (p.contact || p.email || p.tel ? `<ram:DefinedTradeContact>${p.contact ? `<ram:PersonName>${x(p.contact)}</ram:PersonName>` : ""}${p.tel ? `<ram:TelephoneUniversalCommunication><ram:CompleteNumber>${x(p.tel)}</ram:CompleteNumber></ram:TelephoneUniversalCommunication>` : ""}${p.email ? `<ram:EmailURIUniversalCommunication><ram:URIID>${x(p.email)}</ram:URIID></ram:EmailURIUniversalCommunication>` : ""}</ram:DefinedTradeContact>` : "")
+        + `<ram:PostalTradeAddress>${a.cp ? `<ram:PostcodeCode>${a.cp}</ram:PostcodeCode>` : ""}${a.l1 ? `<ram:LineOne>${x(a.l1)}</ram:LineOne>` : ""}${a.l2 ? `<ram:LineTwo>${x(a.l2)}</ram:LineTwo>` : ""}${a.ville ? `<ram:CityName>${x(a.ville)}</ram:CityName>` : ""}<ram:CountryID>FR</ram:CountryID></ram:PostalTradeAddress>`
+        + (elec ? `<ram:URIUniversalCommunication><ram:URIID schemeID="0225">${x(elec)}</ram:URIID></ram:URIUniversalCommunication>` : "")
+        + (p.tva ? `<ram:SpecifiedTaxRegistration><ram:ID schemeID="VA">${x(String(p.tva).replace(/\s/g, ""))}</ram:ID></ram:SpecifiedTaxRegistration>` : "")
+        + (p.fiscal ? `<ram:SpecifiedTaxRegistration><ram:ID schemeID="FC">${x(p.fiscal)}</ram:ID></ram:SpecifiedTaxRegistration>` : "");
+    };
+    // En franchise sans n° de TVA, l'identifiant fiscal (BT-32) est le SIREN.
+    const seller = { nom: e.nom, adresse: e.adresse, siret: e.siret, email: e.email, tel: e.tel, adresseElec: e.adresseElec,
+      tva: e.tvaIntra || "", fiscal: !e.tvaIntra ? sirenOf(e.siret) : "" };
+    const buyer = { nom: c.nom, adresse: c.adresse, siret: c.siren, contact: c.contact, email: c.email, adresseElec: c.adresseElec, tva: c.tva || "" };
+
+    const notes = [
+      ["PMT", "Indemnité forfaitaire pour frais de recouvrement en cas de retard de paiement : 40 €."],
+      ["PMD", "Pénalités de retard : 3 fois le taux d'intérêt légal (art. L441-10 du Code de commerce)."],
+      ["AAB", "Pas d'escompte pour paiement anticipé."]
+    ];
+    if (doc.objet) notes.unshift(["", "Objet : " + doc.objet]);
+    if (doc.notes) notes.push(["", doc.notes]);
+    const noteXml = notes.map(([code, txt]) => `<ram:IncludedNote><ram:Content>${x(txt)}</ram:Content>${code ? `<ram:SubjectCode>${code}</ram:SubjectCode>` : ""}</ram:IncludedNote>`).join("");
+
+    const iban = String(e.iban || "").replace(/\s/g, "").toUpperCase(), bic = String(e.bic || "").replace(/\s/g, "").toUpperCase();
+    const payMeans = iban ? `<ram:SpecifiedTradeSettlementPaymentMeans><ram:TypeCode>58</ram:TypeCode><ram:PayeePartyCreditorFinancialAccount><ram:IBANID>${x(iban)}</ram:IBANID>${e.nom ? `<ram:AccountName>${x(e.nom)}</ram:AccountName>` : ""}</ram:PayeePartyCreditorFinancialAccount>${bic ? `<ram:PayeeSpecifiedCreditorFinancialInstitution><ram:BICID>${x(bic)}</ram:BICID></ram:PayeeSpecifiedCreditorFinancialInstitution>` : ""}</ram:SpecifiedTradeSettlementPaymentMeans>` : "";
+    const terms = doc.conditions || doc.echeance ? `<ram:SpecifiedTradePaymentTerms>${doc.conditions ? `<ram:Description>${x(doc.conditions)}</ram:Description>` : ""}${doc.echeance ? `<ram:DueDateDateTime>${d102(doc.echeance)}</ram:DueDateDateTime>` : ""}</ram:SpecifiedTradePaymentTerms>` : "";
+    // BT-72 (date de livraison / fin de prestation) : un bloc livraison vide déclenche l'avertissement PEPPOL-EN16931-R008.
+    const period = doc.periodeDu || doc.periodeAu ? `<ram:BillingSpecifiedPeriod><ram:StartDateTime>${d102(doc.periodeDu || doc.periodeAu)}</ram:StartDateTime><ram:EndDateTime>${d102(doc.periodeAu || doc.periodeDu)}</ram:EndDateTime></ram:BillingSpecifiedPeriod>` : "";
+    const tradeTax = (calc, base) => `<ram:ApplicableTradeTax><ram:CalculatedAmount>${amt(calc)}</ram:CalculatedAmount><ram:TypeCode>VAT</ram:TypeCode>${exo}<ram:BasisAmount>${amt(base)}</ram:BasisAmount><ram:CategoryCode>${cat}</ram:CategoryCode>${exoCode}<ram:RateApplicablePercent>${amt(taux)}</ram:RateApplicablePercent></ram:ApplicableTradeTax>`;
+    const globalAllow = remise ? `<ram:SpecifiedTradeAllowanceCharge><ram:ChargeIndicator><udt:Indicator>false</udt:Indicator></ram:ChargeIndicator><ram:ActualAmount>${amt(remise)}</ram:ActualAmount><ram:Reason>${x(remiseLabel(doc))}</ram:Reason><ram:CategoryTradeTax><ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>${cat}</ram:CategoryCode><ram:RateApplicablePercent>${amt(taux)}</ram:RateApplicablePercent></ram:CategoryTradeTax></ram:SpecifiedTradeAllowanceCharge>` : "";
+    const refDoc = ref && ref.numero && doc.type === "avoir" ? `<ram:InvoiceReferencedDocument><ram:IssuerAssignedID>${x(ref.numero)}</ram:IssuerAssignedID>${ref.date ? `<ram:FormattedIssueDateTime><qdt:DateTimeString format="102">${ref.date.slice(0, 10).replace(/-/g, "")}</qdt:DateTimeString></ram:FormattedIssueDateTime>` : ""}</ram:InvoiceReferencedDocument>` : "";
+
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100" xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100" xmlns:qdt="urn:un:unece:uncefact:data:standard:QualifiedDataType:100" xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100">
+<rsm:ExchangedDocumentContext><ram:BusinessProcessSpecifiedDocumentContextParameter><ram:ID>${cadre}</ram:ID></ram:BusinessProcessSpecifiedDocumentContextParameter><ram:GuidelineSpecifiedDocumentContextParameter><ram:ID>urn:cen.eu:en16931:2017</ram:ID></ram:GuidelineSpecifiedDocumentContextParameter></rsm:ExchangedDocumentContext>
+<rsm:ExchangedDocument><ram:ID>${x(doc.numero)}</ram:ID><ram:TypeCode>${typeCode}</ram:TypeCode><ram:IssueDateTime>${d102(doc.date)}</ram:IssueDateTime>${noteXml}</rsm:ExchangedDocument>
+<rsm:SupplyChainTradeTransaction>
+${lines}
+<ram:ApplicableHeaderTradeAgreement><ram:SellerTradeParty>${party(seller)}</ram:SellerTradeParty><ram:BuyerTradeParty>${party(buyer)}</ram:BuyerTradeParty></ram:ApplicableHeaderTradeAgreement>
+<ram:ApplicableHeaderTradeDelivery><ram:ActualDeliverySupplyChainEvent><ram:OccurrenceDateTime>${d102(doc.periodeAu || doc.periodeDu || doc.date)}</ram:OccurrenceDateTime></ram:ActualDeliverySupplyChainEvent></ram:ApplicableHeaderTradeDelivery>
+<ram:ApplicableHeaderTradeSettlement><ram:InvoiceCurrencyCode>EUR</ram:InvoiceCurrencyCode>${payMeans}${tradeTax(tva, basis)}${period}${globalAllow}${terms}<ram:SpecifiedTradeSettlementHeaderMonetarySummation><ram:LineTotalAmount>${amt(lineSum)}</ram:LineTotalAmount><ram:ChargeTotalAmount>0.00</ram:ChargeTotalAmount><ram:AllowanceTotalAmount>${amt(remise)}</ram:AllowanceTotalAmount><ram:TaxBasisTotalAmount>${amt(basis)}</ram:TaxBasisTotalAmount><ram:TaxTotalAmount currencyID="EUR">${amt(tva)}</ram:TaxTotalAmount><ram:GrandTotalAmount>${amt(grand)}</ram:GrandTotalAmount><ram:TotalPrepaidAmount>0.00</ram:TotalPrepaidAmount><ram:DuePayableAmount>${amt(grand)}</ram:DuePayableAmount></ram:SpecifiedTradeSettlementHeaderMonetarySummation>${refDoc}</ram:ApplicableHeaderTradeSettlement>
+</rsm:SupplyChainTradeTransaction>
+</rsm:CrossIndustryInvoice>
+`;
+  }
+
   /* Titre du document imprimé (= nom de fichier PDF proposé). */
   function printTitle(doc) {
     const c = clientOf(doc) || {};
     return [docTitle(doc), c.nom].filter(Boolean).join(" - ");
   }
 
+  /* Message d'erreur du PDF : « FX: » = PDF simple enregistré, seule la partie Factur-X a échoué. */
+  function pdfError(e) {
+    return e.message.startsWith("FX:") ? "Le PDF est enregistré, mais sans facture électronique Factur-X : " + e.message.slice(3) : "PDF impossible : " + e.message;
+  }
+
   /* Mode intégré : DG-Dev Gestion enregistre le PDF (A4, sans en-têtes du navigateur) puis l'ouvre. */
-  function savePdf(doc) {
-    rpc("savePdf", { title: printTitle(doc) })
-      .then((path) => { if (path) toast("PDF enregistré"); })
-      .catch((e) => notify("PDF impossible : " + e.message));
+  async function savePdf(doc) {
+    const missing = doc.statut === "brouillon" ? [] : fxMissing(doc);
+    if (missing.length && !(await ask("Facture électronique incomplète", "Ce PDF ne sera pas une facture électronique Factur-X, car il manque :\n• " + missing.join("\n• "), { ok: "Enregistrer un PDF simple", tone: "warn" }))) return;
+    const xml = fxXmlFor(doc);
+    rpc("savePdf", { title: printTitle(doc), xml })
+      .then((path) => { if (path) toast(xml ? "PDF Factur-X enregistré" : "PDF enregistré"); })
+      .catch((e) => notify(pdfError(e)));
   }
 
   function printDoc(doc) {

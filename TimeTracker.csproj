@@ -17,9 +17,9 @@
 
     <!-- Métadonnées de l'exécutable (visibles dans Propriétés > Détails, et reprises
          par l'installeur). Incrémente Version à chaque release publiée. -->
-    <Version>1.2.3</Version>
-    <FileVersion>1.2.3.0</FileVersion>
-    <AssemblyVersion>1.2.3.0</AssemblyVersion>
+    <Version>1.3.0</Version>
+    <FileVersion>1.3.0.0</FileVersion>
+    <AssemblyVersion>1.3.0.0</AssemblyVersion>
     <Product>DG-Dev Gestion</Product>
     <Company>DG-Dev</Company>
     <Authors>DG-Dev</Authors>
@@ -39,6 +39,8 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+    <!-- PDFsharp 6.2.x : licence MIT (les versions 6.5+ sont AGPL). Ne pas mettre à jour sans vérifier la licence. -->
+    <PackageReference Include="PDFsharp" Version="6.2.4" />
   </ItemGroup>
 
   <ItemGroup>

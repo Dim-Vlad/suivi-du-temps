@@ -9,7 +9,7 @@ active + détection d'inactivité). Stockage **100 % local** en SQLite, aucune c
 requise.
 
 > 💡 Vous cherchez juste à **utiliser** l'application ? Téléchargez l'installeur prêt à l'emploi
-> depuis la page **[Releases](../../releases)** (`DGDevGestion-Setup-1.2.3.exe`).
+> depuis la page **[Releases](../../releases)** (`DGDevGestion-Setup-1.3.0.exe`).
 
 ---
 
@@ -41,6 +41,10 @@ requise.
   détails ne s'impriment pas sur les factures.
 - **Remises** : remise globale (en % ou en €, avec motif) ou sur une ligne précise (en % ou en €), détaillée
   sur le devis et reprise sur la facture. Remise habituelle réglable sur la fiche client.
+- **Facture électronique Factur-X** (profil EN 16931) : le PDF des factures et avoirs pour un
+  client professionnel est un PDF/A-3 avec le fichier `factur-x.xml` intégré, prêt pour la
+  réforme de la facturation électronique. Un avertissement liste ce qui manque (SIREN, adresse…)
+  avant l'émission. Les clients particuliers reçoivent un PDF simple.
 - La fenêtre suit le thème **clair / sombre** de l'application.
 
 ### 📊 Tableau de bord & exports
@@ -65,7 +69,7 @@ requise.
 
 ## 💻 Installation (utilisateur)
 
-1. Télécharger **`DGDevGestion-Setup-1.2.3.exe`** depuis les [Releases](../../releases).
+1. Télécharger **`DGDevGestion-Setup-1.3.0.exe`** depuis les [Releases](../../releases).
 2. Double-cliquer dessus. Windows peut afficher « Windows a protégé votre ordinateur »
    (SmartScreen), car l'application n'est pas signée par un éditeur commercial →
    **Informations complémentaires** → **Exécuter quand même**.
@@ -107,7 +111,7 @@ Prérequis : avoir exécuté `publish.ps1`, puis [Inno Setup 6](https://jrsoftwa
 ```powershell
 iscc installer.iss
 ```
-Résultat : `Output\DGDevGestion-Setup-1.2.3.exe`.
+Résultat : `Output\DGDevGestion-Setup-1.3.0.exe`.
 
 ---
 
@@ -139,6 +143,7 @@ Mettez au premier plan le logiciel voulu, lisez le nom affiché, et saisissez-le
   - `AutoTracker.cs` — sonde périodique du suivi automatique
   - `BillingSummary.cs` — totaux de facturation pour le tableau de bord
   - `BackupService.cs` — sauvegarde quotidienne de la base et archives PDF
+  - `FacturXService.cs` — conversion du PDF en Factur-X (PDF/A-3 + XML CII)
   - `CsvExport.cs` — export CSV (récap / sessions)
   - `ThemeManager.cs` — thème clair / sombre
   - `HotkeyService.cs` — raccourcis clavier globaux
@@ -159,6 +164,7 @@ Mettez au premier plan le logiciel voulu, lisez le nom affiché, et saisissez-le
 - [Microsoft.Data.Sqlite](https://learn.microsoft.com/dotnet/standard/data/sqlite/) `8.0.11`
 - [Microsoft Edge WebView2](https://learn.microsoft.com/microsoft-edge/webview2/) `1.0.4370.26`
   (fenêtre Facturation ; le runtime WebView2 est fourni avec Windows 11)
+- [PDFsharp](https://www.pdfsharp.com/) `6.2.4` (licence MIT) — Factur-X
 
 ---
 

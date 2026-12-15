@@ -221,7 +221,7 @@ code{font-family:Consolas,monospace; font-size:12.5px; background:var(--field); 
   position:absolute; top:42%; left:0; right:0; text-align:center; transform:rotate(-24deg);
   font-size:96px; font-weight:900; letter-spacing:8px; color:rgba(29,31,59,.06) !important; pointer-events:none;
 }
-.fac-top{display:flex; justify-content:space-between; gap:24px; align-items:flex-start}
+.fac-top{display:flex; justify-content:space-between; gap:24px; align-items:flex-start; margin-bottom:18px}
 .fac-emetteur{max-width:58%}
 .fac-logo{max-width:120px; max-height:110px; object-fit:contain; margin-bottom:8px; display:block}
 .fac-club{font-size:16px; font-weight:800}
@@ -233,8 +233,9 @@ code{font-family:Consolas,monospace; font-size:12.5px; background:var(--field); 
 .fac-title .dates{margin-top:8px; color:#4a5068; font-size:12px}
 .fac-title .dates b{color:#1d1f3b}
 
-.fac-client{margin:22px 0 14px; display:flex; justify-content:flex-end}
-.fac-client .box{padding:12px 16px; border:1px solid #e3e5ec; border-radius:8px; background:#fafbfc; min-width:52%; max-width:60%}
+/* Bloc client sous le titre, à droite : place d'une fenêtre d'enveloppe, sans espace perdu. */
+.fac-client{margin-top:16px; text-align:left}
+.fac-client .box{padding:12px 16px; border:1px solid #e3e5ec; border-radius:8px; background:#fafbfc; width:84mm; box-sizing:border-box}
 .fac-client .lbl,.fac-block .lbl{font-size:10px; text-transform:uppercase; letter-spacing:1px; color:#7b8197; font-weight:700}
 .fac-client .nom{font-weight:700; font-size:14px; margin-top:3px}
 .fac-client .adr{white-space:pre-line; color:#4a5068; margin-top:2px}
@@ -278,5 +279,11 @@ table.fac-lignes .detail.l-remise{color:var(--p-accent); font-weight:600}
   .page{padding:0; margin:0; max-width:none}
   .wrap{display:block}
   .paper-scroll{overflow:visible}
-  .facture{width:auto; min-height:auto; margin:0; box-shadow:none; padding:14mm 14mm}
+  .facture{width:auto; min-height:auto; margin:0; box-shadow:none; padding:10mm 12mm; -webkit-box-decoration-break:clone; box-decoration-break:clone}
+  table.fac-lignes td{padding:6px 9px}
+  .fac-paiement{margin-top:16px}
+  .fac-mentions{margin-top:14px}
+  /* Une facture longue passe sur 2 pages par blocs entiers : jamais de pied de page ou de total coupé. */
+  .fac-top,.fac-totaux,.fac-paiement,.fac-mentions,.fac-signature,table.fac-lignes tr{break-inside:avoid}
+  table.fac-lignes thead{display:table-header-group}
 }

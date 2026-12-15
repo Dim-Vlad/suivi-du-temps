@@ -179,10 +179,10 @@ public partial class BillingWindow : Window
                 "loadStore" => _repo.GetBillingStore(),
                 "saveStore" => SaveStore(p),
                 "getTimeData" => GetTimeData(),
-                "savePdf" => await SavePdfAsync((string?)p["title"] ?? "document"),
+                "savePdf" => await SavePdfAsync((string?)p["title"] ?? "document", (string?)p["xml"]),
                 "openExternal" => OpenExternal((string?)p["url"]),
                 "saveFile" => SaveFile(p),
-                "archivePdf" => await ArchivePdfAsync((string?)p["title"] ?? "document", (string?)p["year"] ?? ""),
+                "archivePdf" => await ArchivePdfAsync((string?)p["title"] ?? "document", (string?)p["year"] ?? "", (string?)p["xml"]),
                 "backupInfo" => BackupInfo(),
                 "backupNow" => BackupNowRpc(),
                 "openFolder" => OpenFolder((string?)p["kind"]),
@@ -245,7 +245,8 @@ public partial class BillingWindow : Window
         };
     }
 
-    private async Task<string?> SavePdfAsync(string title)
+    /// <summary>xml : facture électronique (CII) à joindre ; le PDF devient alors un Factur-X (PDF/A-3).</summary>
+    private async Task<string?> SavePdfAsync(string title, string? xml)
     {
         var safe = string.Concat(title.Split(Path.GetInvalidFileNameChars())).Trim();
         var dlg = new SaveFileDialog
@@ -256,13 +257,13 @@ public partial class BillingWindow : Window
         };
         if (dlg.ShowDialog(this) != true) return null;
 
-        await PrintA4Async(dlg.FileName);
+        await PrintA4Async(dlg.FileName, title, xml);
         OpenExternal(dlg.FileName);
         return dlg.FileName;
     }
 
     /// <summary>Le document affiché, imprimé en PDF A4 sans marges ni en-têtes du navigateur.</summary>
-    private async Task PrintA4Async(string path)
+    private async Task PrintA4Async(string path, string title, string? xml)
     {
         var ps = Web.CoreWebView2.Environment.CreatePrintSettings();
         ps.ShouldPrintBackgrounds = true;
@@ -272,13 +273,17 @@ public partial class BillingWindow : Window
         ps.PageHeight = 11.69;
         var ok = await Web.CoreWebView2.PrintToPdfAsync(path, ps);
         if (!ok) throw new IOException("La création du PDF a échoué.");
+        if (string.IsNullOrWhiteSpace(xml)) return;
+        // En cas d'échec, le PDF simple reste en place (Convert n'écrit qu'à la fin).
+        try { FacturXService.Convert(path, xml, title); }
+        catch (Exception ex) { throw new IOException("FX:" + ex.Message, ex); }
     }
 
     /// <summary>Archive silencieuse du document émis : Documents\DG-Dev Gestion\Archives\AAAA\titre.pdf.</summary>
-    private async Task<string> ArchivePdfAsync(string title, string year)
+    private async Task<string> ArchivePdfAsync(string title, string year, string? xml)
     {
         var path = BackupService.ArchivePath(year, title);
-        await PrintA4Async(path);
+        await PrintA4Async(path, title, xml);
         return path;
     }
 
