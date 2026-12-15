@@ -249,12 +249,14 @@ table.fac-lignes th.r,table.fac-lignes td.r{text-align:right}
 table.fac-lignes td{padding:8px 9px; border-bottom:1px solid #eceef3; vertical-align:top}
 table.fac-lignes td.num{font-variant-numeric:tabular-nums; white-space:nowrap}
 table.fac-lignes .detail{color:#6b7188; font-size:11px; white-space:pre-line; margin-top:2px}
+table.fac-lignes .detail.l-remise{color:var(--p-accent); font-weight:600}
 
 .fac-totaux{display:flex; justify-content:flex-end; margin-top:14px}
 .fac-totaux table{border-collapse:collapse; min-width:270px}
 .fac-totaux td{padding:5px 10px; font-variant-numeric:tabular-nums}
 .fac-totaux td.lbl{color:#4a5068}
 .fac-totaux td.val{text-align:right; font-weight:600}
+.fac-totaux tr.remise td{color:var(--p-accent)}
 .fac-totaux tr.ttc td{border-top:2px solid var(--p-accent); font-size:15px; font-weight:800; padding-top:8px; color:var(--p-accent)}
 .fac-enlettres{text-align:right; font-size:11px; color:#6b7188; margin-top:4px}
 

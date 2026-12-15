@@ -249,13 +249,38 @@
 
   /* =================== Calculs =================== */
   function docRegime(doc) { return doc.tva || { regime: store.emetteur.regime, taux: store.emetteur.tauxTva }; }
-  function lineAmount(l) { return round2(num(l.qte) * num(l.pu)); }
+  /* Remise propre à une ligne, en % (0 à 100). */
+  function lineRemisePct(l) { return Math.min(Math.max(num(l.remise), 0), 100); }
+  function lineGross(l) { return round2(num(l.qte) * num(l.pu)); }
+  function lineAmount(l) { const r = lineRemisePct(l); return r ? round2(lineGross(l) * (1 - r / 100)) : lineGross(l); }
+  /* Remise globale du document : en % ou en euros, calculée sur les lignes positives
+     (les lignes négatives, comme un acompte déjà versé, ne sont pas remisées). */
+  function remiseOf(doc) {
+    const v = num(doc.remiseVal);
+    if (!(v > 0)) return 0;
+    const base = round2(doc.lignes.reduce((s, l) => s + Math.max(0, lineAmount(l)), 0));
+    return doc.remiseType === "eur" ? Math.min(round2(v), base) : round2(base * Math.min(v, 100) / 100);
+  }
+  /* Reprend la remise habituelle du client si le document n'en a pas encore. */
+  function applyClientRemise(doc) {
+    const cl = getClient(doc.clientId);
+    if (!cl || !(num(cl.remisePct) > 0) || num(doc.remiseVal) > 0 || doc.acompteDe || doc.statut !== "brouillon") return;
+    doc.remiseVal = num(cl.remisePct); doc.remiseType = "pct";
+    doc.remiseLib = doc.remiseLib || (cl.type === "asso" ? "Tarif association" : "");
+    toast("Remise habituelle du client appliquée : " + fmtQte(doc.remiseVal) + " %");
+  }
+  function remiseLabel(doc) {
+    const v = num(doc.remiseVal);
+    return "Remise" + (doc.remiseType === "eur" ? "" : " " + fmtQte(Math.min(v, 100)) + " %") + (doc.remiseLib ? " — " + doc.remiseLib : "");
+  }
   function totals(doc) {
     const sign = doc.type === "avoir" ? -1 : 1;
-    const ht = round2(doc.lignes.reduce((s, l) => s + lineAmount(l), 0));
+    const brut = round2(doc.lignes.reduce((s, l) => s + lineAmount(l), 0));
+    const remise = remiseOf(doc);
+    const ht = round2(brut - remise);
     const r = docRegime(doc);
     const tva = r.regime === "tva" ? round2(ht * num(r.taux) / 100) : 0;
-    return { ht: sign * ht, tva: sign * tva, ttc: sign * round2(ht + tva), regime: r.regime, taux: num(r.taux) };
+    return { brut: sign * brut, remise: sign * remise, ht: sign * ht, tva: sign * tva, ttc: sign * round2(ht + tva), regime: r.regime, taux: num(r.taux) };
   }
 
   /* Statut d'affichage : clé CSS + libellé. */
@@ -329,6 +354,7 @@
       doc.lignes = from.lignes.map((l) => Object.assign({}, l, { id: uid() }));
       doc.notes = from.notes; doc.tva = Object.assign({}, docRegime(from));
       if (from.nature) doc.nature = from.nature;
+      if (num(from.remiseVal) > 0) { doc.remiseVal = from.remiseVal; doc.remiseType = from.remiseType || "pct"; doc.remiseLib = from.remiseLib || ""; }
       if (type === "devis" && from.type === "devis" && from.acomptePct != null) doc.acomptePct = from.acomptePct;
     }
     if (type === "devis" && doc.acomptePct == null) doc.acomptePct = num(e.acomptePct);
@@ -597,6 +623,18 @@
             </div>
 
             <div class="panel">
+              <div class="panel-head">Remise</div>
+              <div class="panel-body">
+                <div class="row2">
+                  <div><label for="d_remise">Montant de la remise</label><input id="d_remise" type="number" step="1" min="0" data-f="remiseVal" value="${esc(doc.remiseVal || "")}" placeholder="0"></div>
+                  <div><label for="d_remiseType">Type</label><select id="d_remiseType" data-f="remiseType"><option value="pct" ${doc.remiseType !== "eur" ? "selected" : ""}>% du total</option><option value="eur" ${doc.remiseType === "eur" ? "selected" : ""}>€ (montant fixe)</option></select></div>
+                </div>
+                <div><label for="d_remiseLib">Motif (optionnel)</label><input id="d_remiseLib" data-f="remiseLib" value="${esc(doc.remiseLib || "")}" placeholder="Ex. Tarif association, geste commercial…"></div>
+                ${!locked ? `<div class="hint">Appliquée au total des lignes et détaillée sous le tableau. Elle suit le devis dans la facture.</div>` : ""}
+              </div>
+            </div>
+
+            <div class="panel">
               <div class="panel-head">TVA, règlement &amp; notes</div>
               <div class="panel-body">
                 <div class="row2">
@@ -632,7 +670,9 @@
         }
         if (ev.target.id === "d_client" || ev.target.id === "d_regime" || ev.target.id === "d_date") {
           if (ev.target.id === "d_date" && doc.type === "facture" && doc.lignes.length) { /* échéance gardée telle quelle */ }
-          readForm(doc); save(true); renderEditor(doc);
+          readForm(doc);
+          if (ev.target.id === "d_client") applyClientRemise(doc);
+          save(true); renderEditor(doc);
         }
       });
     }
@@ -647,8 +687,9 @@
       <textarea class="l-detail" rows="1" data-l="detail" placeholder="Détail (optionnel)">${esc(l.detail)}</textarea>
       <div class="line-row">
         <label class="mini">Quantité<input class="num" type="number" step="1" data-l="qte" value="${esc(l.qte)}"></label>
-        <label class="mini" style="flex:.8">Unité<select data-l="unite">${unitOptions(l.unite)}</select></label>
+        <label class="mini" style="flex:1.1">Unité<select data-l="unite">${unitOptions(l.unite)}</select></label>
         <label class="mini">Prix unit. HT €<input class="num" type="number" step="1" data-l="pu" value="${esc(l.pu)}"></label>
+        <label class="mini" style="flex:.6" title="Remise sur cette ligne uniquement">Remise %<input class="num" type="number" step="1" min="0" max="100" data-l="remise" value="${esc(l.remise || "")}" placeholder="0"></label>
         <button class="icon-btn" type="button" data-act="removeLine" data-i="${i}" title="Supprimer cette ligne">×</button>
       </div>
     </div>`;
@@ -663,7 +704,7 @@
     });
     $$(".line", $("#lines")).forEach((row) => {
       const l = doc.lignes[+row.dataset.i]; if (!l) return;
-      $$("[data-l]", row).forEach((el) => { const k = el.dataset.l; l[k] = (k === "qte" || k === "pu") ? num(el.value) : el.value; });
+      $$("[data-l]", row).forEach((el) => { const k = el.dataset.l; l[k] = (k === "qte" || k === "pu" || k === "remise") ? num(el.value) : el.value; });
     });
   }
 
@@ -687,7 +728,7 @@
         readForm(doc); doc.lignes.splice(+btn.dataset.i, 1); save(true); renderEditor(doc); break;
       case "newClient":
         readForm(doc);
-        openClientModal(null, (c) => { doc.clientId = c.id; save(true); renderEditor(doc); });
+        openClientModal(null, (c) => { doc.clientId = c.id; applyClientRemise(doc); save(true); renderEditor(doc); });
         break;
       case "import": readForm(doc); save(true); openImportModal(doc); break;
       case "releaseSessions":
@@ -709,6 +750,7 @@
         const pct = num(doc.acomptePct), ht = Math.abs(totals(doc).ht);
         const f = newDoc("facture", doc);
         f.refId = doc.id; f.acompteDe = doc.id; f.objet = "Acompte — " + (doc.objet || "devis " + doc.numero);
+        delete f.remiseVal; delete f.remiseType; delete f.remiseLib; // l'acompte est déjà calculé sur le total remisé
         f.lignes = [{ id: uid(), desc: "Acompte de " + fmtQte(pct) + " % sur le devis n° " + doc.numero + " du " + frDate(doc.date),
           detail: doc.objet || "", qte: 1, unite: "forfait", pu: round2(ht * pct / 100) }];
         f.echeance = f.date;
@@ -831,17 +873,19 @@
     if (ref && ref.numero) dates.push((isA ? "Facture d'origine : " : "Devis : ") + "<b>" + esc(ref.numero) + "</b>");
 
     const rows = doc.lignes.filter((l) => l.desc || lineAmount(l)).map((l) => `<tr>
-      <td>${esc(l.desc || "—")}${l.detail ? `<div class="detail">${esc(l.detail)}</div>` : ""}</td>
+      <td>${esc(l.desc || "—")}${l.detail ? `<div class="detail">${esc(l.detail)}</div>` : ""}${lineRemisePct(l) && lineGross(l) ? `<div class="detail l-remise">Remise ${fmtQte(lineRemisePct(l))} % : ${euro(sign * (lineAmount(l) - lineGross(l)))} (au lieu de ${euro(sign * lineGross(l))})</div>` : ""}</td>
       <td class="r num">${fmtQte(num(l.qte))}${l.unite ? " " + esc(l.unite) : ""}</td>
       <td class="r num">${euro(num(l.pu))}</td>
       <td class="r num">${euro(sign * lineAmount(l))}</td></tr>`).join("")
       || `<tr><td colspan="4" class="empty-note">Ajoutez des lignes dans le panneau de gauche…</td></tr>`;
 
-    const totRows = franchise
+    const remRows = t.remise ? `<tr><td class="lbl">${franchise ? "Sous-total" : "Sous-total HT"}</td><td class="val">${euro(t.brut)}</td></tr>
+         <tr class="remise"><td class="lbl">${esc(remiseLabel(doc))}</td><td class="val">${euro(-t.remise)}</td></tr>` : "";
+    const totRows = remRows + (franchise
       ? `<tr class="ttc"><td class="lbl">${isA ? "Montant de l'avoir" : isD ? "Total" : "Net à payer"}</td><td class="val">${euro(t.ttc)}</td></tr>`
       : `<tr><td class="lbl">Total HT</td><td class="val">${euro(t.ht)}</td></tr>
          <tr><td class="lbl">TVA (${fmtQte(t.taux)} %)</td><td class="val">${euro(t.tva)}</td></tr>
-         <tr class="ttc"><td class="lbl">${isA ? "Montant de l'avoir TTC" : isD ? "Total TTC" : "Net à payer TTC"}</td><td class="val">${euro(t.ttc)}</td></tr>`;
+         <tr class="ttc"><td class="lbl">${isA ? "Montant de l'avoir TTC" : isD ? "Total TTC" : "Net à payer TTC"}</td><td class="val">${euro(t.ttc)}</td></tr>`);
 
     const bank = [e.iban ? "IBAN : " + e.iban : "", e.bic ? "BIC : " + e.bic : "", e.banque ? "Banque : " + e.banque : "", e.iban ? "Titulaire : " + e.nom : ""].filter(Boolean).join("\n");
 
@@ -938,11 +982,13 @@
         <div><label for="c_email">E-mail</label><input id="c_email" type="email" value="${esc(c.email)}"></div>
         <div><label for="c_tel">Téléphone</label><input id="c_tel" value="${esc(c.tel)}"></div>
       </div>
+      <div><label for="c_remisePct">Remise habituelle (%)</label><input id="c_remisePct" type="number" step="1" min="0" max="100" value="${esc(c.remisePct || "")}" placeholder="0">
+        <div class="hint">Appliquée automatiquement aux nouveaux devis et factures de ce client (ex. 15 % pour une association).</div></div>
       <div><label for="c_notes">Notes internes</label><textarea id="c_notes">${esc(c.notes)}</textarea></div>
       <div class="hint">Le SIREN du client professionnel devient une mention obligatoire avec la facturation électronique.</div>`;
   }
   function readClientForm(root, c) {
-    ["nom", "type", "contact", "adresse", "siren", "tva", "email", "tel", "notes"].forEach((k) => { c[k] = $("#c_" + k, root).value.trim(); });
+    ["nom", "type", "contact", "adresse", "siren", "tva", "email", "tel", "notes", "remisePct"].forEach((k) => { c[k] = $("#c_" + k, root).value.trim(); });
     return c;
   }
 
@@ -981,7 +1027,7 @@
       save(true); toast("Client enregistré"); go("#/clients/" + c.id);
     });
     if (sel) {
-      $("#cInvoice").addEventListener("click", () => { const d = newDoc("facture"); d.clientId = sel.id; save(true); go("#/doc/" + d.id); });
+      $("#cInvoice").addEventListener("click", () => { const d = newDoc("facture"); d.clientId = sel.id; applyClientRemise(d); save(true); go("#/doc/" + d.id); });
       $("#cDel").addEventListener("click", async () => {
         const used = store.docs.filter((d) => d.clientId === sel.id && d.statut === "brouillon").length;
         if (used) { notify("Ce client est utilisé par " + used + " brouillon(s). Supprimez-les ou changez leur client d'abord."); return; }
@@ -1320,7 +1366,7 @@
       doc.lignes = doc.lignes.filter((l) => l.desc.trim() || lineAmount(l) !== 0);
       built.lines.forEach((l) => doc.lignes.push(Object.assign({ id: uid() }, l)));
       doc.sessions = (doc.sessions || []).concat(built.sessionIds);
-      if (!doc.clientId) doc.clientId = clientFromProject(p).id;
+      if (!doc.clientId) { doc.clientId = clientFromProject(p).id; applyClientRemise(doc); }
       if (!doc.objet) doc.objet = p.name;
       if (!doc.periodeDu || built.from < doc.periodeDu) doc.periodeDu = built.from;
       if (!doc.periodeAu || built.to > doc.periodeAu) doc.periodeAu = built.to;
