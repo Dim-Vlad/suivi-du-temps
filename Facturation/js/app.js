@@ -249,10 +249,16 @@
 
   /* =================== Calculs =================== */
   function docRegime(doc) { return doc.tva || { regime: store.emetteur.regime, taux: store.emetteur.tauxTva }; }
-  /* Remise propre à une ligne, en % (0 à 100). */
+  /* Remise propre à une ligne : en % (0 à 100) ou en euros sur le montant de la ligne. */
   function lineRemisePct(l) { return Math.min(Math.max(num(l.remise), 0), 100); }
   function lineGross(l) { return round2(num(l.qte) * num(l.pu)); }
-  function lineAmount(l) { const r = lineRemisePct(l); return r ? round2(lineGross(l) * (1 - r / 100)) : lineGross(l); }
+  function lineRemise(l) {
+    const g = lineGross(l);
+    if (l.remiseType === "eur") return g > 0 ? Math.min(round2(Math.max(num(l.remise), 0)), g) : 0;
+    const r = lineRemisePct(l);
+    return r ? round2(g * r / 100) : 0;
+  }
+  function lineAmount(l) { return round2(lineGross(l) - lineRemise(l)); }
   /* Remise globale du document : en % ou en euros, calculée sur les lignes positives
      (les lignes négatives, comme un acompte déjà versé, ne sont pas remisées). */
   function remiseOf(doc) {
@@ -687,10 +693,13 @@
       <textarea class="l-detail" rows="1" data-l="detail" placeholder="Détail (optionnel)">${esc(l.detail)}</textarea>
       <div class="line-row">
         <label class="mini">Quantité<input class="num" type="number" step="1" data-l="qte" value="${esc(l.qte)}"></label>
-        <label class="mini" style="flex:1.1">Unité<select data-l="unite">${unitOptions(l.unite)}</select></label>
+        <label class="mini" style="flex:.8">Unité<select data-l="unite">${unitOptions(l.unite)}</select></label>
         <label class="mini">Prix unit. HT €<input class="num" type="number" step="1" data-l="pu" value="${esc(l.pu)}"></label>
-        <label class="mini" style="flex:.6" title="Remise sur cette ligne uniquement">Remise %<input class="num" type="number" step="1" min="0" max="100" data-l="remise" value="${esc(l.remise || "")}" placeholder="0"></label>
         <button class="icon-btn" type="button" data-act="removeLine" data-i="${i}" title="Supprimer cette ligne">×</button>
+      </div>
+      <div class="line-row l-rem">
+        <label class="mini">Remise sur la ligne<input class="num" type="number" step="1" min="0" data-l="remise" value="${esc(l.remise || "")}" placeholder="0"></label>
+        <label class="mini">Type<select data-l="remiseType"><option value="pct" ${l.remiseType !== "eur" ? "selected" : ""}>% de la ligne</option><option value="eur" ${l.remiseType === "eur" ? "selected" : ""}>€ (montant)</option></select></label>
       </div>
     </div>`;
   }
@@ -873,7 +882,7 @@
     if (ref && ref.numero) dates.push((isA ? "Facture d'origine : " : "Devis : ") + "<b>" + esc(ref.numero) + "</b>");
 
     const rows = doc.lignes.filter((l) => l.desc || lineAmount(l)).map((l) => `<tr>
-      <td>${esc(l.desc || "—")}${l.detail ? `<div class="detail">${esc(l.detail)}</div>` : ""}${lineRemisePct(l) && lineGross(l) ? `<div class="detail l-remise">Remise ${fmtQte(lineRemisePct(l))} % : ${euro(sign * (lineAmount(l) - lineGross(l)))} (au lieu de ${euro(sign * lineGross(l))})</div>` : ""}</td>
+      <td>${esc(l.desc || "—")}${l.detail ? `<div class="detail">${esc(l.detail)}</div>` : ""}${lineRemise(l) ? `<div class="detail l-remise">Remise${l.remiseType === "eur" ? "" : " " + fmtQte(lineRemisePct(l)) + " %"} : ${euro(-sign * lineRemise(l))} (au lieu de ${euro(sign * lineGross(l))})</div>` : ""}</td>
       <td class="r num">${fmtQte(num(l.qte))}${l.unite ? " " + esc(l.unite) : ""}</td>
       <td class="r num">${euro(num(l.pu))}</td>
       <td class="r num">${euro(sign * lineAmount(l))}</td></tr>`).join("")
