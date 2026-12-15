@@ -55,7 +55,7 @@ public partial class TasksDialog : Window
     {
         if (TasksList.SelectedItem is not ProjectTask t)
         {
-            MessageBox.Show("Sélectionne une sous-tâche à renommer.", "Sous-tâches",
+            MessageDialog.Show("Sélectionne une sous-tâche à renommer.", "Sous-tâches",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
@@ -72,13 +72,13 @@ public partial class TasksDialog : Window
     {
         if (TasksList.SelectedItem is not ProjectTask t)
         {
-            MessageBox.Show("Sélectionne une sous-tâche à supprimer.", "Sous-tâches",
+            MessageDialog.Show("Sélectionne une sous-tâche à supprimer.", "Sous-tâches",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        var r = MessageBox.Show(
+        var r = MessageDialog.Show(
             $"Supprimer la sous-tâche « {t.Name} » ?\nLes sessions liées ne seront pas supprimées (elles perdront simplement cette sous-tâche).",
-            "Supprimer", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            "Supprimer", MessageBoxButton.YesNo, MessageBoxImage.Warning, "Supprimer", "Annuler");
         if (r != MessageBoxResult.Yes) return;
         _repo.DeleteTask(t.Id);
         Reload();

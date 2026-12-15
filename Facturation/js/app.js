@@ -37,6 +37,53 @@
     document.body.appendChild(t);
     setTimeout(() => t.remove(), ms || 2200);
   }
+  /* Boîtes de dialogue au style de l'application (remplacent alert / confirm du navigateur).
+     dialog() renvoie une promesse : true = bouton principal, false = annuler / Échap. */
+  const DLG_ICONS = {
+    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-5M12 8h.01"/>',
+    warn: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+    danger: '<circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6M9 9l6 6"/>',
+    question: '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/>',
+  };
+  function dialog(o) {
+    const tone = o.tone || "info";
+    const body = String(o.message || "").split("\n\n").map((block) => {
+      const lines = block.split("\n"), items = lines.filter((l) => l.startsWith("• "));
+      const text = lines.filter((l) => !l.startsWith("• ")).map(esc).join("<br>");
+      return (text ? `<p>${text}</p>` : "") + (items.length ? `<ul>${items.map((l) => `<li>${esc(l.slice(2))}</li>`).join("")}</ul>` : "");
+    }).join("");
+    const back = document.createElement("div");
+    back.className = "dlg-back";
+    back.innerHTML = `<div class="dlg dlg-${tone}" role="alertdialog" aria-modal="true" aria-labelledby="dlgTitle">
+      <div class="dlg-main"><span class="dlg-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${DLG_ICONS[tone] || DLG_ICONS.info}</svg></span>
+        <div class="dlg-text"><h2 id="dlgTitle">${esc(o.title || "")}</h2>${body}</div></div>
+      <div class="dlg-foot">${o.cancel ? `<button class="btn" data-r="0">${esc(o.cancel)}</button>` : ""}<button class="btn ${tone === "danger" && o.cancel ? "btn-solid-danger" : "btn-primary"}" data-r="1">${esc(o.ok || "OK")}</button></div></div>`;
+    const prev = document.activeElement;
+    document.body.appendChild(back);
+    return new Promise((resolve) => {
+      const close = (r) => { document.removeEventListener("keydown", onKey, true); back.parentNode && back.parentNode.removeChild(back); if (prev && prev.focus) prev.focus(); resolve(r); };
+      const onKey = (ev) => {
+        if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); close(false); }
+        else if (ev.key === "Enter" && ev.target.tagName !== "BUTTON") { ev.preventDefault(); close(true); }
+        else if (ev.key === "Tab") { // garde le focus dans la boîte
+          const bs = $$("button", back), i = bs.indexOf(document.activeElement);
+          ev.preventDefault(); bs[(i + (ev.shiftKey ? bs.length - 1 : 1)) % bs.length].focus();
+        }
+      };
+      document.addEventListener("keydown", onKey, true);
+      $$("[data-r]", back).forEach((b) => b.addEventListener("click", () => close(b.dataset.r === "1")));
+      back.addEventListener("mousedown", (ev) => { if (ev.target === back && !o.cancel) close(true); });
+      $('[data-r="1"]', back).focus();
+    });
+  }
+  /* Message simple : le ton se déduit du texte (« impossible » → erreur). */
+  const notify = (message, o) => {
+    const err = /impossible|échec/i.test(message);
+    return dialog(Object.assign({ message, tone: err ? "danger" : "warn", title: err ? "Une erreur est survenue" : "Attention" }, o));
+  };
+  /* Confirmation : true si l'utilisateur valide. */
+  const ask = (title, message, o) => dialog(Object.assign({ title, message, tone: "question", ok: "Confirmer", cancel: "Annuler" }, o));
+
   function autoGrow(el) { el.style.height = "auto"; el.style.height = (el.scrollHeight + 2) + "px"; }
   function growAll(root) { $$("textarea", root).forEach(autoGrow); }
   function download(name, text, type) {
@@ -390,11 +437,11 @@
         }
       });
     });
-    if (rows.length === 1) { alert("Aucune ligne à exporter avec les filtres actuels."); return; }
+    if (rows.length === 1) { notify("Aucune ligne à exporter avec les filtres actuels."); return; }
     rows.push([], ["Total factures et avoirs (hors devis)", "", "", "", "", "", "", "", nb(tq), "h", nb(tr), ts, nb(tq - tr), nb(tm)]);
     const csv = rows.map((r) => r.map(cell).join(";")).join("\r\n");
     saveText("rapport-heures-" + todayISO() + ".csv", csv, "text/csv", "CSV (*.csv)|*.csv")
-      .catch((e) => alert("Export impossible : " + e.message));
+      .catch((e) => notify("Export impossible : " + e.message));
   }
 
   /* =================== Liste des documents =================== */
@@ -631,7 +678,7 @@
     return nextNumber(doc.type, y + "-01-01") === (TYPES[doc.type].prefix + y + "-" + String(+doc.numero.split("-")[1] + 1).padStart(3, "0"));
   }
 
-  function editorAction(doc, act, btn) {
+  async function editorAction(doc, act, btn) {
     switch (act) {
       case "addLine":
         readForm(doc); doc.lignes.push({ id: uid(), desc: "", detail: "", qte: 1, unite: doc.type === "devis" ? "forfait" : "h", pu: 0 });
@@ -644,14 +691,14 @@
         break;
       case "import": readForm(doc); save(true); openImportModal(doc); break;
       case "releaseSessions":
-        if (confirm("Ne plus rattacher ces " + doc.sessions.length + " sessions à ce document ? (les lignes restent, mais les heures pourront être importées à nouveau)")) { doc.sessions = []; save(true); renderEditor(doc); }
+        if (await ask("Détacher les sessions ?", "Les " + doc.sessions.length + " sessions ne seront plus rattachées à ce document. Les lignes restent, mais les heures pourront être importées à nouveau.", { ok: "Détacher" })) { doc.sessions = []; save(true); renderEditor(doc); }
         break;
-      case "emit": emitDoc(doc); break;
+      case "emit": await emitDoc(doc); break;
       case "delete":
-        if (confirm("Supprimer définitivement ce brouillon ?")) { store.docs = store.docs.filter((d) => d.id !== doc.id); save(true); go("#/documents"); }
+        if (await ask("Supprimer ce brouillon ?", "Il sera supprimé définitivement.", { ok: "Supprimer", tone: "danger" })) { store.docs = store.docs.filter((d) => d.id !== doc.id); save(true); go("#/documents"); }
         break;
       case "unissue":
-        if (confirm("Annuler l'émission de " + doc.numero + " ?\nN'utilisez ceci que si le document n'a pas encore été envoyé au client. Le numéro sera libéré.")) {
+        if (await ask("Annuler l'émission de " + doc.numero + " ?", "N'utilisez ceci que si le document n'a pas encore été envoyé au client. Le numéro sera libéré.", { ok: "Annuler l'émission", cancel: "Garder", tone: "warn" })) {
           doc.statut = "brouillon"; doc.numero = ""; delete doc.client; delete doc.emetteur; delete doc.emisLe; save(true); renderEditor(doc);
         }
         break;
@@ -670,7 +717,7 @@
       case "toInvoice": {
         const deposits = linkedDocs(doc).filter((d) => d.acompteDe === doc.id);
         const drafts = deposits.filter((d) => d.statut === "brouillon");
-        if (drafts.length && !confirm("La facture d'acompte est encore en brouillon : elle ne sera pas déduite.\nCréer la facture quand même ?")) break;
+        if (drafts.length && !(await ask("Acompte encore en brouillon", "La facture d'acompte n'est pas émise : elle ne sera pas déduite de cette facture.\nCréer la facture quand même ?", { ok: "Créer quand même", tone: "warn" }))) break;
         const f = newDoc("facture", doc); f.refId = doc.id; f.objet = doc.objet;
         deposits.filter((d) => d.statut !== "brouillon").forEach((d) => {
           f.lignes.push({ id: uid(), desc: "Acompte versé — facture n° " + d.numero + " du " + frDate(d.date), detail: "", qte: 1, unite: "", pu: -Math.abs(totals(d).ht) });
@@ -691,7 +738,7 @@
     }
   }
 
-  function emitDoc(doc) {
+  async function emitDoc(doc) {
     readForm(doc);
     const e = store.emetteur, errs = [];
     if (!doc.clientId || !getClient(doc.clientId)) errs.push("choisir un client");
@@ -699,12 +746,12 @@
     if (!doc.date) errs.push("indiquer la date d'émission");
     if (doc.type !== "devis" && !e.siret) errs.push("renseigner votre SIRET dans les Réglages");
     if (!e.nom || !e.adresse) errs.push("renseigner votre nom et adresse dans les Réglages");
-    if (errs.length) { alert("Avant d'émettre, il faut :\n• " + errs.join("\n• ")); return; }
+    if (errs.length) { notify("Avant d'émettre, il faut :\n• " + errs.join("\n• "), { title: "Document incomplet" }); return; }
     const lastDate = store.docs.filter((d) => d.type === doc.type && d.numero && d.date.slice(0, 4) === doc.date.slice(0, 4)).map((d) => d.date).sort().pop();
-    if (lastDate && doc.date < lastDate && !confirm("Attention : un document de la même série est daté du " + frDate(lastDate) + ", après celui-ci. La numérotation doit suivre l'ordre chronologique.\nÉmettre quand même ?")) return;
+    if (lastDate && doc.date < lastDate && !(await ask("Date antérieure", "Un document de la même série est daté du " + frDate(lastDate) + ", après celui-ci. La numérotation doit suivre l'ordre chronologique.\nÉmettre quand même ?", { ok: "Émettre quand même", tone: "warn" }))) return;
     const numero = nextNumber(doc.type, doc.date);
     const verb = doc.type === "devis" ? "Finaliser ce devis" : "Émettre ce document";
-    if (!confirm(verb + " sous le numéro " + numero + " ?\nIl ne sera plus modifiable ensuite.")) return;
+    if (!(await ask(verb + " ?", "Il portera le numéro " + numero + " et ne sera plus modifiable ensuite.", { ok: doc.type === "devis" ? "Finaliser" : "Émettre" }))) return;
     doc.numero = numero;
     doc.statut = doc.type === "devis" ? "envoye" : "emise";
     doc.client = Object.assign({}, getClient(doc.clientId));
@@ -750,12 +797,12 @@
   function bindPaymentPanel(doc) {
     const ok = $("#payOk"), undo = $("#payUndo");
     if (ok) ok.addEventListener("click", () => {
-      const date = $("#payDate").value; if (!date) { alert("Indiquez la date du paiement."); return; }
+      const date = $("#payDate").value; if (!date) { notify("Indiquez la date du paiement."); return; }
       doc.paiement = { date, mode: $("#payMode").value, ref: $("#payRef").value.trim() };
       doc.statut = "payee"; save(true); renderEditor(doc);
     });
-    if (undo) undo.addEventListener("click", () => {
-      if (!confirm("Annuler l'enregistrement du paiement ?")) return;
+    if (undo) undo.addEventListener("click", async () => {
+      if (!(await ask("Annuler le paiement ?", "Le document repassera en « émise », non payée.", { ok: "Annuler le paiement", cancel: "Garder", tone: "warn" }))) return;
       doc.statut = "emise"; delete doc.paiement; save(true); renderEditor(doc);
     });
   }
@@ -862,7 +909,7 @@
   function savePdf(doc) {
     rpc("savePdf", { title: printTitle(doc) })
       .then((path) => { if (path) toast("PDF enregistré"); })
-      .catch((e) => alert("PDF impossible : " + e.message));
+      .catch((e) => notify("PDF impossible : " + e.message));
   }
 
   function printDoc(doc) {
@@ -929,16 +976,16 @@
     panel.addEventListener("input", (ev) => { if (ev.target.tagName === "TEXTAREA") autoGrow(ev.target); });
     $("#cSave").addEventListener("click", () => {
       const c = readClientForm(panel, sel || { id: uid() });
-      if (!c.nom) { alert("Le nom du client est obligatoire."); return; }
+      if (!c.nom) { notify("Le nom du client est obligatoire."); return; }
       if (!sel) store.clients.push(c);
       save(true); toast("Client enregistré"); go("#/clients/" + c.id);
     });
     if (sel) {
       $("#cInvoice").addEventListener("click", () => { const d = newDoc("facture"); d.clientId = sel.id; save(true); go("#/doc/" + d.id); });
-      $("#cDel").addEventListener("click", () => {
+      $("#cDel").addEventListener("click", async () => {
         const used = store.docs.filter((d) => d.clientId === sel.id && d.statut === "brouillon").length;
-        if (used) { alert("Ce client est utilisé par " + used + " brouillon(s). Supprimez-les ou changez leur client d'abord."); return; }
-        if (!confirm("Supprimer la fiche de « " + sel.nom + " » ? Les documents émis gardent leurs coordonnées.")) return;
+        if (used) { notify("Ce client est utilisé par " + used + " brouillon(s). Supprimez-les ou changez leur client d'abord."); return; }
+        if (!(await ask("Supprimer « " + sel.nom + " » ?", "La fiche client sera supprimée. Les documents émis gardent ses coordonnées.", { ok: "Supprimer", tone: "danger" }))) return;
         store.clients = store.clients.filter((c) => c.id !== sel.id); save(true); go("#/clients");
       });
     }
@@ -1052,31 +1099,31 @@
     $("#s_export").addEventListener("click", () => {
       saveText("facturation-dg-dev-" + todayISO() + ".json", JSON.stringify(store, null, 2), "application/json", "Sauvegarde JSON (*.json)|*.json")
         .then((path) => { if (!path) return; store.lastBackup = new Date().toISOString(); save(true); renderSettings(); })
-        .catch((err) => alert("Export impossible : " + err.message));
+        .catch((err) => notify("Export impossible : " + err.message));
     });
     if (EMBEDDED) {
       const info = () => rpc("backupInfo").then((b) => {
         $("#s_bkInfo").innerHTML = "Dernière sauvegarde de la base : <b>" + (b.last ? frDate(b.last.slice(0, 10)) + " à " + b.last.slice(11, 16) : "aucune") + "</b> — <code>" + esc(b.backupDir) + "</code>";
       }).catch(() => { $("#s_bkInfo").textContent = ""; });
       info();
-      $("#s_bkNow").addEventListener("click", () => { save(true); rpc("backupNow").then(() => { toast("Base sauvegardée"); info(); }).catch((err) => alert("Sauvegarde impossible : " + err.message)); });
+      $("#s_bkNow").addEventListener("click", () => { save(true); rpc("backupNow").then(() => { toast("Base sauvegardée"); info(); }).catch((err) => notify("Sauvegarde impossible : " + err.message)); });
       $("#s_bkOpen").addEventListener("click", () => rpc("openFolder", { kind: "backups" }));
       $("#s_arOpen").addEventListener("click", () => rpc("openFolder", { kind: "archives" }));
     }
     $("#s_import").addEventListener("change", function () {
       const file = this.files[0]; if (!file) return;
-      file.text().then((txt) => {
+      file.text().then(async (txt) => {
         const d = JSON.parse(txt);
         if (!d || !Array.isArray(d.docs) || !d.emetteur) throw new Error("fichier non reconnu");
-        if (!confirm("Remplacer toutes les données actuelles par cette sauvegarde (" + d.docs.length + " documents, " + (d.clients || []).length + " clients) ?")) return;
+        if (!(await ask("Restaurer cette sauvegarde ?", "Toutes les données actuelles seront remplacées par celles du fichier (" + d.docs.length + " documents, " + (d.clients || []).length + " clients).", { ok: "Restaurer", tone: "danger" }))) return;
         store = normalize(d); save(true); toast("Sauvegarde restaurée"); go("#/tableau-de-bord");
-      }).catch((err) => alert("Restauration impossible : " + err.message));
+      }).catch((err) => notify("Restauration impossible : " + err.message));
     });
-    $("#s_fromTT").addEventListener("click", () => pickTT().then((tt) => {
+    $("#s_fromTT").addEventListener("click", () => pickTT().then(async (tt) => {
       const s = tt.settings, map = { company: "nom", company_tagline: "tagline", company_address: "adresse", company_siret: "siret", company_vat: "tvaIntra", company_email: "email", company_phone: "tel", company_website: "site", company_iban: "iban", company_bic: "bic", company_insurance: "assurance", company_payment_days: "delaiJours" };
       const changes = Object.keys(map).filter((k) => s[k] && String(s[k]).trim() && String(s[k]).trim() !== String(e[map[k]] || "").trim());
       if (!changes.length) { toast("Rien de nouveau dans DG-Dev Gestion"); return; }
-      if (!confirm("Remplacer ces champs par les valeurs de DG-Dev Gestion ?\n\n" + changes.map((k) => "• " + map[k] + " : " + String(s[k]).replace(/\r?\n/g, ", ")).join("\n"))) return;
+      if (!(await ask("Reprendre les coordonnées ?", "Ces champs seront remplacés par les valeurs de DG-Dev Gestion :\n\n" + changes.map((k) => "• " + map[k] + " : " + String(s[k]).replace(/\r?\n/g, ", ")).join("\n"), { ok: "Remplacer" }))) return;
       changes.forEach((k) => { const v = String(s[k]).replace(/\r\n/g, "\n").trim(); e[map[k]] = map[k] === "delaiJours" ? num(v) : v; });
       if (s.company_vat_rate !== undefined) { const r = num(s.company_vat_rate); e.regime = r > 0 ? "tva" : "franchise"; if (r > 0) e.tauxTva = r; }
       save(true); renderSettings(); toast("Coordonnées reprises depuis DG-Dev Gestion");
@@ -1128,7 +1175,7 @@
     growAll(m);
     $("#mcSave").addEventListener("click", () => {
       const obj = readClientForm(m, c || { id: uid() });
-      if (!obj.nom) { alert("Le nom du client est obligatoire."); return; }
+      if (!obj.nom) { notify("Le nom du client est obligatoire."); return; }
       if (!c) store.clients.push(obj);
       save(true); closeModal(); onSave(obj);
     });

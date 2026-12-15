@@ -1,0 +1,45 @@
+<Window x:Class="TimeTracker.MessageDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DG-Dev Gestion" Width="440" SizeToContent="Height"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        FontFamily="Segoe UI">
+    <!-- Carte arrondie avec ombre : la fenêtre elle-même est transparente. -->
+    <Border Margin="16" CornerRadius="12" Background="{DynamicResource Surface}"
+            BorderBrush="{DynamicResource Border}" BorderThickness="1">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="24" ShadowDepth="6" Opacity="0.35" Color="Black"/>
+        </Border.Effect>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <Grid Margin="22,22,22,18" MouseLeftButtonDown="Drag">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Grid Width="42" Height="42" VerticalAlignment="Top" Margin="0,0,16,0">
+                    <Ellipse x:Name="IconBg" Opacity="0.16"/>
+                    <TextBlock x:Name="IconGlyph" FontFamily="Segoe MDL2 Assets" FontSize="20"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Grid>
+                <StackPanel Grid.Column="1">
+                    <TextBlock x:Name="TitleText" FontSize="16" FontWeight="Bold" TextWrapping="Wrap"
+                               Foreground="{DynamicResource Text}" Margin="0,1,0,6"/>
+                    <TextBlock x:Name="MessageText" FontSize="13.5" TextWrapping="Wrap" LineHeight="20"
+                               Foreground="{DynamicResource TextMuted}"/>
+                </StackPanel>
+            </Grid>
+
+            <Border Grid.Row="1" Background="{DynamicResource Surface2}" CornerRadius="0,0,12,12"
+                    BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0" Padding="16,12">
+                <StackPanel x:Name="Buttons" Orientation="Horizontal" HorizontalAlignment="Right"/>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

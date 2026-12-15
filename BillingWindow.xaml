@@ -5,7 +5,6 @@
         Title="Facturation — devis, factures et avoirs" Width="1440" Height="960" MinWidth="900" MinHeight="560"
         Icon="app.ico"
         WindowStartupLocation="CenterScreen"
-        WindowState="Maximized"
         Background="{DynamicResource Bg}"
         FontFamily="Segoe UI">
     <Grid>

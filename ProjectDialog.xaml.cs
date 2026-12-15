@@ -171,5 +171,5 @@ public partial class ProjectDialog : Window
     private static string? Nullify(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
 
     private static void Warn(string msg) =>
-        MessageBox.Show(msg, "Projet", MessageBoxButton.OK, MessageBoxImage.Warning);
+        MessageDialog.Show(msg, "Projet", MessageBoxButton.OK, MessageBoxImage.Warning);
 }

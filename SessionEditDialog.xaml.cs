@@ -113,7 +113,7 @@ public partial class SessionEditDialog : Window
     }
 
     private void Warn(string msg) =>
-        MessageBox.Show(msg, "Session", MessageBoxButton.OK, MessageBoxImage.Warning);
+        MessageDialog.Show(msg, "Session", MessageBoxButton.OK, MessageBoxImage.Warning);
 
     private void Save_Click(object sender, RoutedEventArgs e)
     {

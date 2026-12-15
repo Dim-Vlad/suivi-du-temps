@@ -51,7 +51,7 @@ public partial class HistoryDialog : Window
     {
         if (SessionsList.SelectedItem is not Row row)
         {
-            MessageBox.Show("Sélectionne une session à modifier.", "Historique",
+            MessageDialog.Show("Sélectionne une session à modifier.", "Historique",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
@@ -63,13 +63,13 @@ public partial class HistoryDialog : Window
     {
         if (SessionsList.SelectedItem is not Row row)
         {
-            MessageBox.Show("Sélectionne une session à supprimer.", "Historique",
+            MessageDialog.Show("Sélectionne une session à supprimer.", "Historique",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        var r = MessageBox.Show(
+        var r = MessageDialog.Show(
             $"Supprimer cette session ({row.DateText} {row.TimeText}) ?",
-            "Supprimer", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            "Supprimer", MessageBoxButton.YesNo, MessageBoxImage.Warning, "Supprimer", "Annuler");
         if (r != MessageBoxResult.Yes) return;
         _repo.DeleteSession(row.Session.Id);
         Reload();

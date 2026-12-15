@@ -8,7 +8,7 @@
 ; Installation par utilisateur (aucun droit administrateur requis).
 
 #define MyAppName "DG-Dev Gestion"
-#define MyAppVersion "1.2.0"
+#define MyAppVersion "1.2.1"
 #define MyAppPublisher "DG-Dev"
 #define MyAppExeName "SuiviTemps.exe"
 #define MyPublishDir "bin\Release\net8.0-windows\win-x64\publish"

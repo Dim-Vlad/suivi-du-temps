@@ -53,12 +53,12 @@ public partial class SettingsDialog : Window
         try
         {
             _repo.Backup(dlg.FileName);
-            MessageBox.Show($"Sauvegarde créée :\n{dlg.FileName}", "Réglages",
+            MessageDialog.Show($"Sauvegarde créée :\n{dlg.FileName}", "Réglages",
                 MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show("Échec de la sauvegarde :\n" + ex.Message, "Réglages",
+            MessageDialog.Show("Échec de la sauvegarde :\n" + ex.Message, "Réglages",
                 MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
@@ -72,21 +72,21 @@ public partial class SettingsDialog : Window
         };
         if (dlg.ShowDialog(this) != true) return;
 
-        var r = MessageBox.Show(
+        var r = MessageDialog.Show(
             "Restaurer cette sauvegarde ?\nToutes les données actuelles seront définitivement remplacées.",
-            "Restaurer", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            "Restaurer", MessageBoxButton.YesNo, MessageBoxImage.Warning, "Restaurer", "Annuler");
         if (r != MessageBoxResult.Yes) return;
 
         try
         {
             _repo.Restore(dlg.FileName);
             DatabaseRestored = true;
-            MessageBox.Show("Base restaurée.", "Réglages", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageDialog.Show("Base restaurée.", "Réglages", MessageBoxButton.OK, MessageBoxImage.Information);
             Close();
         }
         catch (Exception ex)
         {
-            MessageBox.Show("Échec de la restauration :\n" + ex.Message, "Réglages",
+            MessageDialog.Show("Échec de la restauration :\n" + ex.Message, "Réglages",
                 MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
@@ -96,19 +96,19 @@ public partial class SettingsDialog : Window
     private void BtnExportSummary_Click(object sender, RoutedEventArgs e)
     {
         var projects = _repo.GetProjects();
-        if (projects.Count == 0) { MessageBox.Show("Aucun projet à exporter.", "Réglages"); return; }
+        if (projects.Count == 0) { MessageDialog.Show("Aucun projet à exporter.", "Réglages"); return; }
 
         var dlg = new SaveFileDialog { Filter = "CSV (*.csv)|*.csv", FileName = $"recap_global_{DateTime.Now:yyyy-MM-dd}.csv" };
         if (dlg.ShowDialog(this) != true) return;
         try
         {
             CsvExport.WriteSummary(dlg.FileName, projects);
-            MessageBox.Show("Récap global exporté :\n" + dlg.FileName, "Réglages",
+            MessageDialog.Show("Récap global exporté :\n" + dlg.FileName, "Réglages",
                 MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show("Échec de l'export :\n" + ex.Message, "Réglages", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageDialog.Show("Échec de l'export :\n" + ex.Message, "Réglages", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -116,7 +116,7 @@ public partial class SettingsDialog : Window
     {
         var projects = _repo.GetProjects();
         var sessions = _repo.GetSessions();
-        if (sessions.Count == 0) { MessageBox.Show("Aucune session à exporter.", "Réglages"); return; }
+        if (sessions.Count == 0) { MessageDialog.Show("Aucune session à exporter.", "Réglages"); return; }
 
         var dlg = new SaveFileDialog { Filter = "CSV (*.csv)|*.csv", FileName = $"sessions_tous_projets_{DateTime.Now:yyyy-MM-dd}.csv" };
         if (dlg.ShowDialog(this) != true) return;
@@ -124,12 +124,12 @@ public partial class SettingsDialog : Window
         {
             var byId = projects.ToDictionary(p => p.Id);
             CsvExport.WriteSessions(dlg.FileName, byId, sessions);
-            MessageBox.Show("Sessions de tous les projets exportées :\n" + dlg.FileName, "Réglages",
+            MessageDialog.Show("Sessions de tous les projets exportées :\n" + dlg.FileName, "Réglages",
                 MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show("Échec de l'export :\n" + ex.Message, "Réglages", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageDialog.Show("Échec de l'export :\n" + ex.Message, "Réglages", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -140,7 +140,7 @@ public partial class SettingsDialog : Window
         try { AutostartService.SetEnabled(AutostartBox.IsChecked == true); }
         catch (Exception ex)
         {
-            MessageBox.Show("Impossible de configurer le démarrage automatique :\n" + ex.Message,
+            MessageDialog.Show("Impossible de configurer le démarrage automatique :\n" + ex.Message,
                 "Réglages", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
@@ -151,7 +151,7 @@ public partial class SettingsDialog : Window
         var combo = HotkeyBox.Text.Trim();
         if (combo.Length > 0 && !HotkeyService.TryParse(combo, out _, out _))
         {
-            MessageBox.Show("Raccourci invalide. Exemple : Ctrl+Alt+S (au moins un modificateur).",
+            MessageDialog.Show("Raccourci invalide. Exemple : Ctrl+Alt+S (au moins un modificateur).",
                 "Réglages", MessageBoxButton.OK, MessageBoxImage.Warning);
             return false;
         }

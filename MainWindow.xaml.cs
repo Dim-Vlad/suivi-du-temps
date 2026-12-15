@@ -510,9 +510,9 @@ public partial class MainWindow : Window
     {
         var p = Selected;
         if (p is null) return;
-        var r = MessageBox.Show(
+        var r = MessageDialog.Show(
             $"Supprimer « {p.Name} » et toutes ses sessions ?\nCette action est irréversible.",
-            "Supprimer le projet", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            "Supprimer le projet", MessageBoxButton.YesNo, MessageBoxImage.Warning, "Supprimer", "Annuler");
         if (r != MessageBoxResult.Yes) return;
 
         if (_activeProject?.Id == p.Id) StopActive(reload: false);
@@ -746,5 +746,5 @@ public partial class MainWindow : Window
     }
 
     private void Info(string msg) =>
-        MessageBox.Show(msg, "DG-Dev Gestion", MessageBoxButton.OK, MessageBoxImage.Information);
+        MessageDialog.Show(msg, "DG-Dev Gestion", MessageBoxButton.OK, MessageBoxImage.Information);
 }

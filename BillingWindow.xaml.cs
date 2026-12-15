@@ -37,6 +37,10 @@ public partial class BillingWindow : Window
     {
         _repo = repo;
         InitializeComponent();
+        // Fenêtre normale (pas plein écran) : 90 % de l'espace de travail, au plus 1440 × 960.
+        var area = SystemParameters.WorkArea;
+        Width = Math.Max(MinWidth, Math.Min(1440, area.Width * 0.9));
+        Height = Math.Max(MinHeight, Math.Min(960, area.Height * 0.9));
         SourceInitialized += (_, _) => TitleBar.Apply(this);
         Loaded += async (_, _) => await InitWebAsync();
         Closing += OnClosing;
@@ -338,7 +342,7 @@ public partial class BillingWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show("Les dernières modifications de facturation n'ont pas pu être enregistrées :\n" + ex.Message,
+            MessageDialog.Show("Les dernières modifications de facturation n'ont pas pu être enregistrées :\n" + ex.Message,
                 "Facturation", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         Close();
