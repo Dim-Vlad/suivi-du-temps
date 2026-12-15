@@ -32,14 +32,17 @@ public static class TitleBar
     /// bascule le mode sombre immersif selon la luminosité du fond. Peut être
     /// rappelée après un changement de thème.
     /// </summary>
-    public static void Apply(Window window)
+    public static void Apply(Window window) =>
+        Apply(window, GetColor("Bg", Color.FromRgb(0x0F, 0x17, 0x2A)), GetColor("Text", Color.FromRgb(0xE2, 0xE8, 0xF0)));
+
+    /// <summary>Colore la barre de titre avec des couleurs données (ex. : le bandeau d'une page web).</summary>
+    public static void Apply(Window window, Color bg, Color fg)
     {
         var hwnd = new WindowInteropHelper(window).Handle;
         if (hwnd == IntPtr.Zero) return;
 
-        var bg = GetColor("Bg", Color.FromRgb(0x0F, 0x17, 0x2A));
         var caption = ToColorRef(bg);
-        var text = ToColorRef(GetColor("Text", Color.FromRgb(0xE2, 0xE8, 0xF0)));
+        var text = ToColorRef(fg);
 
         // Luminance perçue : fond clair => texte sombre côté système.
         double lum = (0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B) / 255.0;

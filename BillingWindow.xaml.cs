@@ -43,7 +43,7 @@ public partial class BillingWindow : Window
         var area = SystemParameters.WorkArea;
         Width = Math.Max(MinWidth, Math.Min(1440, area.Width * 0.9));
         Height = Math.Max(MinHeight, Math.Min(960, area.Height * 0.9));
-        SourceInitialized += (_, _) => TitleBar.Apply(this);
+        SourceInitialized += (_, _) => ApplyTitleBar(ThemeManager.Current);
         Loaded += async (_, _) => await InitWebAsync();
         Closing += OnClosing;
         ThemeManager.Changed += ApplyTheme;
@@ -54,6 +54,10 @@ public partial class BillingWindow : Window
     private void ApplyTheme(ThemeManager.Theme theme)
     {
         var dark = theme == ThemeManager.Theme.Dark;
+        ApplyTitleBar(theme);
+        Background = new System.Windows.Media.SolidColorBrush(dark
+            ? System.Windows.Media.Color.FromRgb(0x13, 0x14, 0x1F)
+            : System.Windows.Media.Color.FromRgb(0xEF, 0xF1, 0xF5));
         Web.DefaultBackgroundColor = dark
             ? System.Drawing.Color.FromArgb(0x13, 0x14, 0x1F)
             : System.Drawing.Color.FromArgb(0xEF, 0xF1, 0xF5);
@@ -61,6 +65,15 @@ public partial class BillingWindow : Window
             core.Profile.PreferredColorScheme = dark
                 ? CoreWebView2PreferredColorScheme.Dark
                 : CoreWebView2PreferredColorScheme.Light;
+    }
+
+    /// <summary>Barre de titre de la couleur du bandeau de la page (--panel / --ink de styles.css) : un seul bloc.</summary>
+    private void ApplyTitleBar(ThemeManager.Theme theme)
+    {
+        var dark = theme == ThemeManager.Theme.Dark;
+        TitleBar.Apply(this,
+            dark ? System.Windows.Media.Color.FromRgb(0x1B, 0x1D, 0x2B) : System.Windows.Media.Color.FromRgb(0xFF, 0xFF, 0xFF),
+            dark ? System.Windows.Media.Color.FromRgb(0xE8, 0xEA, 0xF2) : System.Windows.Media.Color.FromRgb(0x1D, 0x1F, 0x3B));
     }
 
     private async Task InitWebAsync()
@@ -188,6 +201,8 @@ public partial class BillingWindow : Window
                 "backupInfo" => BackupInfo(),
                 "backupNow" => BackupNowRpc(),
                 "openFolder" => OpenFolder((string?)p["kind"]),
+                "chooseFolder" => ChooseFolder((string?)p["kind"]),
+                "resetFolder" => ResetFolder((string?)p["kind"]),
                 "sheetPost" => await SheetPostAsync((string?)p["url"], (string?)p["body"]),
                 _ => throw new InvalidOperationException("Méthode inconnue : " + method)
             };
@@ -310,6 +325,8 @@ public partial class BillingWindow : Window
     {
         backupDir = BackupService.BackupDir,
         archiveDir = BackupService.ArchiveDir,
+        backupDefault = BackupService.BackupDir == BackupService.DefaultBackupDir,
+        archiveDefault = BackupService.ArchiveDir == BackupService.DefaultArchiveDir,
         last = BackupService.LastBackup()?.ToString("yyyy-MM-ddTHH:mm:ss")
     };
 
@@ -335,6 +352,29 @@ public partial class BillingWindow : Window
         }
         catch (HttpRequestException ex) { throw new InvalidOperationException("pas de connexion (" + ex.Message + ")"); }
         catch (TaskCanceledException) { throw new InvalidOperationException("délai dépassé"); }
+    }
+
+    /// <summary>Choix du dossier des sauvegardes ou des archives PDF ; renvoie le nouveau dossier, ou null si annulé.</summary>
+    private string? ChooseFolder(string? kind)
+    {
+        var archives = kind == "archives";
+        var dlg = new Microsoft.Win32.OpenFolderDialog
+        {
+            Title = archives ? "Dossier des archives PDF" : "Dossier des sauvegardes de la base",
+            InitialDirectory = Directory.Exists(archives ? BackupService.ArchiveDir : BackupService.BackupDir)
+                ? (archives ? BackupService.ArchiveDir : BackupService.BackupDir)
+                : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
+        };
+        if (dlg.ShowDialog(this) != true) return null;
+        BackupService.SetFolder(_repo, archives ? "archives" : "backups", dlg.FolderName);
+        return archives ? BackupService.ArchiveDir : BackupService.BackupDir;
+    }
+
+    private string ResetFolder(string? kind)
+    {
+        var archives = kind == "archives";
+        BackupService.SetFolder(_repo, archives ? "archives" : "backups", null);
+        return archives ? BackupService.ArchiveDir : BackupService.BackupDir;
     }
 
     private static bool OpenFolder(string? kind)

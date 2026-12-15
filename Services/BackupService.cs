@@ -17,8 +17,33 @@ public static class BackupService
     public static string RootDir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "DG-Dev Gestion");
 
-    public static string BackupDir => Path.Combine(RootDir, "Sauvegardes");
-    public static string ArchiveDir => Path.Combine(RootDir, "Archives");
+    public static string DefaultBackupDir => Path.Combine(RootDir, "Sauvegardes");
+    public static string DefaultArchiveDir => Path.Combine(RootDir, "Archives");
+
+    // Dossiers choisis dans les réglages de la facturation (vides = dossiers par défaut).
+    private static string? _backupDir, _archiveDir;
+    public static string BackupDir => string.IsNullOrWhiteSpace(_backupDir) ? DefaultBackupDir : _backupDir;
+    public static string ArchiveDir => string.IsNullOrWhiteSpace(_archiveDir) ? DefaultArchiveDir : _archiveDir;
+
+    /// <summary>Relit les dossiers choisis (à appeler au démarrage, avant la sauvegarde du jour).</summary>
+    public static void LoadFolders(Repository repo)
+    {
+        try
+        {
+            _backupDir = repo.GetSetting(SettingKeys.BackupDir);
+            _archiveDir = repo.GetSetting(SettingKeys.ArchiveDir);
+        }
+        catch { /* base illisible : dossiers par défaut */ }
+    }
+
+    /// <summary>Enregistre un dossier choisi (« backups » ou « archives ») ; null ou vide = dossier par défaut.</summary>
+    public static void SetFolder(Repository repo, string kind, string? dir)
+    {
+        dir = string.IsNullOrWhiteSpace(dir) ? null : Path.GetFullPath(dir);
+        if (dir is not null) Directory.CreateDirectory(dir);
+        if (kind == "archives") { repo.SetSetting(SettingKeys.ArchiveDir, dir); _archiveDir = dir; }
+        else { repo.SetSetting(SettingKeys.BackupDir, dir); _backupDir = dir; }
+    }
 
     /// <summary>Copie du jour de la base, si elle n'existe pas encore. Ne lève jamais d'exception.</summary>
     public static string? DailyBackup(Repository repo)

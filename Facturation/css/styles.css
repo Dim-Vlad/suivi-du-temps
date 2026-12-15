@@ -54,11 +54,7 @@ button{font-family:inherit}
   background:var(--panel); border-bottom:1px solid var(--line);
 }
 .toolbar h1{font-size:16px; margin:0; font-weight:700; letter-spacing:.2px; display:flex; align-items:center; gap:8px}
-.logo-badge{
-  width:26px; height:26px; border-radius:7px; background:var(--ink);
-  color:#fff; display:grid; place-items:center; font-weight:800; font-size:11px; letter-spacing:.3px;
-}
-@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .logo-badge{background:var(--accent); color:#10131c} }
+.app-icon{width:26px; height:26px; display:block}
 a{color:var(--accent)}
 .nav{display:flex; gap:4px; flex-wrap:wrap}
 .nav a{
@@ -85,6 +81,14 @@ a{color:var(--accent)}
 .page{padding:22px max(16px,env(safe-area-inset-left)) 60px max(16px,env(safe-area-inset-right)); max-width:1680px; margin:0 auto}
 .page-head{display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:16px}
 .page-head h2{margin:0; font-size:20px}
+/* Bandeau d'actions fixe sous la barre d'outils (éditeur, réglages) */
+.page-head.sticky{
+  position:sticky; top:var(--tb-h, 0px); z-index:15; background:var(--bg);
+  margin:-8px -6px 16px; padding:8px 6px; border-bottom:1px solid transparent;
+}
+.page-head.sticky.stuck{border-bottom-color:var(--line); box-shadow:0 6px 12px -10px rgba(0,0,0,.35)}
+.dirty-flag{font-size:12px; color:var(--muted)}
+.dirty-flag.on{color:var(--warn); font-weight:600}
 .wrap{display:grid; grid-template-columns:minmax(340px,440px) 1fr; gap:22px; align-items:start}
 @media (max-width:900px){ .wrap{grid-template-columns:1fr} }
 
@@ -96,8 +100,20 @@ a{color:var(--accent)}
   display:flex; align-items:center; gap:8px;
 }
 .panel-head .spacer{flex:1}
+/* Sections repliables (réglages) */
+details.fold > summary{cursor:pointer; list-style:none; user-select:none}
+details.fold > summary::-webkit-details-marker{display:none}
+details.fold:not([open]) > summary{border-bottom:0}
+details.fold > summary:hover{color:var(--ink)}
+.fold-btn{font-size:11.5px; text-transform:none; letter-spacing:0; font-weight:600; color:var(--accent); border:1px solid var(--line); border-radius:6px; padding:2px 9px; background:var(--panel)}
+.fold-btn::before{content:"Modifier ▾"}
+details.fold[open] .fold-btn::before{content:"Replier ▴"}
+.folder-line{display:flex; align-items:flex-end; gap:8px; flex-wrap:wrap}
+.folder-line > div{flex:1; min-width:200px}
+.folder-line code{display:block; font-size:12px; word-break:break-all; padding:6px 8px; background:var(--field); border:1px solid var(--line); border-radius:6px}
+.seuil-grp{font-weight:700; font-size:12px; text-transform:uppercase; letter-spacing:.5px; color:var(--muted); margin-top:4px}
 .panel-body{padding:16px; display:flex; flex-direction:column; gap:13px}
-.sidebar{position:sticky; top:66px; display:flex; flex-direction:column; gap:18px; max-height:calc(100vh - 80px); overflow:auto; padding-bottom:4px}
+.sidebar{position:sticky; top:calc(var(--tb-h, 56px) + var(--ph-h, 0px) + 10px); display:flex; flex-direction:column; gap:18px; max-height:calc(100vh - var(--tb-h, 56px) - var(--ph-h, 0px) - 24px); overflow:auto; padding-bottom:4px}
 /* Colonne défilante : ses cadres gardent leur hauteur (sinon le cadre Règlement était écrasé à 0). */
 .sidebar>*{flex-shrink:0}
 @media (max-width:900px){ .sidebar{position:static; max-height:none} }
@@ -295,3 +311,19 @@ table.fac-lignes .detail.l-remise{color:var(--p-accent); font-weight:600}
   .fac-top,.fac-totaux,.fac-paiement,.fac-mentions,.fac-signature,table.fac-lignes tr{break-inside:avoid}
   table.fac-lignes thead{display:table-header-group}
 }
+
+/* Suivi financier */
+.table-scroll{overflow-x:auto}
+.table input.cell,.su-opts input.cell{width:110px; text-align:right; padding:5px 8px; font-variant-numeric:tabular-nums}
+.su-opts{display:flex; flex-direction:row; justify-content:flex-start; flex-wrap:wrap; align-items:center; gap:10px 28px}
+.su-opts label.inline{display:flex; align-items:center; gap:8px; margin:0; font-size:13px; font-weight:500; color:var(--ink)}
+.su-opts label.inline input.cell{width:90px}
+.su-table td,.su-table th{padding:8px 10px; white-space:nowrap}
+.su-table tr.su-future td{color:var(--muted)}
+.su-table tr.su-now td{background:var(--accent-soft)}
+.su-table tr.su-report td{background:var(--field); font-style:italic}
+.su-table tr.su-quarter td{background:var(--field); font-weight:600}
+.su-table tr.su-total td{font-weight:700; border-top:2px solid var(--line)}
+.taux-table{margin-top:4px; border:1px solid var(--line); border-radius:8px; overflow:hidden}
+.taux-table td,.taux-table th{padding:6px 10px}
+.btn-icon{padding:3px 8px; min-width:0}

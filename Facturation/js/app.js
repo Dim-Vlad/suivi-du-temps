@@ -135,10 +135,21 @@
   const SHEET_CATS = ["Développement web", "Dépannage et montage", "Vente de matériel"];
   const SHEET_TYPES = ["Création", "Option", "Abonnement", "Intervention", "Formation"];
   const listOf = (txt, def) => { const l = String(txt || "").split("\n").map((x) => x.trim()).filter(Boolean); return l.length ? l : def; };
-  const sheetCats = () => listOf(store.emetteur.sheetCats, SHEET_CATS);
-  const sheetTypes = () => listOf(store.emetteur.sheetTypes, SHEET_TYPES);
-  const lineCat = (l) => (l && l.cat) || store.emetteur.sheetCat || sheetCats()[0];
-  const lineTyp = (l) => (l && l.typ) || store.emetteur.sheetType || sheetTypes()[0];
+  /* Réglages en cours de saisie (non enregistrés) : null hors de la page Réglages. */
+  let setDraft = null;
+  const em = () => setDraft || store.emetteur;
+  const sheetCats = () => listOf(em().sheetCats, SHEET_CATS);
+  const sheetTypes = () => listOf(em().sheetTypes, SHEET_TYPES);
+  const lineCat = (l) => (l && l.cat) || em().sheetCat || sheetCats()[0];
+  const lineTyp = (l) => (l && l.typ) || em().sheetType || sheetTypes()[0];
+  const venteCats = () => listOf(em().venteCats, []);
+  /* Taux en % de l'encaissé, par catégorie : cotisations URSSAF (formation pro comprise)
+     et versement libératoire de l'impôt. Valeurs 2026, modifiables dans les Réglages. */
+  const DEFAULT_TAUX = {
+    "Développement web": { u: 25.8, vl: 2.2 },      // prestations libérales (BNC)
+    "Dépannage et montage": { u: 21.5, vl: 1.7 },   // prestations artisanales (BIC)
+    "Vente de matériel": { u: 12.4, vl: 1 }         // ventes de marchandises (BIC)
+  };
   const listOptions = (list, cur) => (cur && !list.includes(cur) ? list.concat([cur]) : list)
     .map((v) => `<option ${v === cur ? "selected" : ""}>${esc(v)}</option>`).join("");
   /* Catégorie et type qui pèsent le plus (en montant) dans un document : pour les lignes d'acompte. */
@@ -163,7 +174,7 @@
   const NATURES = ["Prestation de services", "Livraison de biens", "Mixte : livraison de biens et prestation de services"];
   /* Les 3 catégories légales, plus les libellés ajoutés dans Réglages (un par ligne). */
   function natureList(cur) {
-    const perso = String(store.emetteur.naturesPerso || "").split("\n").map((s) => s.trim()).filter(Boolean);
+    const perso = String(em().naturesPerso || "").split("\n").map((s) => s.trim()).filter(Boolean);
     const list = NATURES.concat(perso.filter((n) => !NATURES.includes(n)));
     if (cur && !list.includes(cur)) list.push(cur); // libellé retiré des Réglages mais encore utilisé
     return list;
@@ -196,14 +207,18 @@
         conditions: "Paiement par virement bancaire.",
         mentions: "",
         assurance: "",
-        plafondCA: 83600,
-        seuilTva: 37500,
+        plafondCA: 83600,      // plafond micro des prestations de services
+        plafondVente: 203100,  // plafond micro global (ventes + services)
+        seuilTva: 37500,       // franchise de TVA : prestations de services
+        seuilTvaVente: 85000,  // franchise de TVA : global (ventes + services)
+        venteCats: "Vente de matériel", // catégories comptées comme ventes de marchandises
         sheetUrl: "",
         sheetKey: "",
         sheetCat: "",
         sheetType: "",
         sheetCats: "",
-        sheetTypes: ""
+        sheetTypes: "",
+        taux: JSON.parse(JSON.stringify(DEFAULT_TAUX))
       },
       clients: [],
       prestations: [
@@ -213,6 +228,7 @@
       ],
       docs: [],
       sheetQueue: [],
+      suivi: {},          // par année : { vl, reserve, report, vire: [12 montants] }
       lastBackup: null
     };
   }
@@ -223,6 +239,7 @@
     d.emetteur = Object.assign(def.emetteur, d.emetteur || {});
     d.clients = d.clients || []; d.prestations = d.prestations || []; d.docs = d.docs || [];
     d.sheetQueue = d.sheetQueue || [];
+    d.suivi = d.suivi || {};
     // Brouillons créés avant la v1.2 : le nombre de sessions et les heures réelles sortent
     // du détail imprimé et passent dans les données internes de la ligne (rapport d'heures).
     d.docs.forEach((doc) => {
@@ -269,7 +286,7 @@
     };
     if (now) write(); else saveTimer = setTimeout(write, 250);
   }
-  if (!EMBEDDED) window.addEventListener("beforeunload", () => save(true));
+  if (!EMBEDDED) window.addEventListener("beforeunload", (ev) => { save(true); if (setDraft && settingsDirty()) { ev.preventDefault(); ev.returnValue = ""; } });
 
   const getDoc = (id) => store.docs.find((d) => d.id === id);
   const getClient = (id) => store.clients.find((c) => c.id === id);
@@ -354,9 +371,36 @@
   const app = $("#app");
   function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
   window.addEventListener("hashchange", route);
+  /* Bandeau d'actions fixe (.page-head.sticky) : se cale sous la barre d'outils ; la colonne de gauche de l'éditeur dessous. */
+  (function stickyHeads() {
+    const css = document.documentElement.style, tb = $(".toolbar");
+    let head = null;
+    const measure = () => {
+      css.setProperty("--tb-h", (tb ? tb.offsetHeight : 0) + "px");
+      css.setProperty("--ph-h", (head && head.isConnected ? head.offsetHeight : 0) + "px");
+    };
+    const ro = new ResizeObserver(measure);
+    if (tb) ro.observe(tb);
+    addEventListener("scroll", () => { if (head) head.classList.toggle("stuck", scrollY > 4); }, { passive: true });
+    new MutationObserver(() => {
+      const h = $(".page-head.sticky", app);
+      if (h === head) return;
+      if (head) ro.unobserve(head);
+      head = h; if (head) ro.observe(head);
+      measure();
+    }).observe(app, { childList: true });
+  })();
   function route() {
     const h = location.hash.replace(/^#\/?/, "");
     const [view, id] = h.split("/");
+    if (setDraft && view !== "reglages") {
+      if (settingsDirty()) {
+        ask("Enregistrer les réglages ?", "Vous avez modifié des réglages sans les enregistrer.", { ok: "Enregistrer", cancel: "Ne pas enregistrer" })
+          .then((ok) => { if (ok) commitSettings(); setDraft = null; route(); });
+        return;
+      }
+      setDraft = null;
+    }
     let nav = view;
     closeModal();
     if (view === "doc" && getDoc(id)) { nav = "documents"; renderEditor(getDoc(id)); }
@@ -364,6 +408,7 @@
     else if (view === "clients") renderClients(id);
     else if (view === "prestations") renderPrestations();
     else if (view === "reglages") renderSettings();
+    else if (view === "suivi") renderSuivi();
     else { nav = "tableau-de-bord"; renderDashboard(); }
     $$("#nav a").forEach((a) => a.classList.toggle("active", a.getAttribute("href") === "#/" + nav));
     window.scrollTo(0, 0);
@@ -419,6 +464,16 @@
     store.docs.forEach((d) => years.add(d.date.slice(0, 4)));
     const late = factures.filter((d) => d.type === "facture" && status(d).key === "late").sort((a, b) => a.echeance.localeCompare(b.echeance));
     const meter = (v, max) => { const p = max > 0 ? v / max : 0; return `<div class="meter ${p >= 1 ? "over" : p >= .85 ? "warn" : ""}"><span style="width:${Math.min(100, Math.max(0, p * 100)).toFixed(1)}%"></span></div>`; };
+    // Encaissé de l'année réparti par activité (catégorie de chaque ligne) : ventes de marchandises / services.
+    const vCats = venteCats();
+    let encVente = 0;
+    factures.forEach((d) => {
+      if (d.statut !== "payee" || !d.paiement || d.paiement.date.slice(0, 4) !== y) return;
+      sheetRows(d).forEach((r) => { if (vCats.includes(r[3])) encVente += r[5]; });
+    });
+    encVente = round2(encVente);
+    const encServ = round2(encaisse - encVente);
+    const seuil = (lbl, v, max) => `<div><label>${lbl} : ${euro(v)} / ${euro(num(max))}</label>${meter(v, num(max))}</div>`;
     const backupOld = store.docs.length && (!store.lastBackup || (Date.now() - new Date(store.lastBackup)) > 30 * 864e5);
 
     app.innerHTML = `
@@ -440,9 +495,13 @@
         <div class="panel">
           <div class="panel-head">Seuils ${y} (sur l'encaissé)</div>
           <div class="panel-body">
-            <div><label>Plafond micro-entreprise : ${euro(encaisse)} / ${euro(num(e.plafondCA))}</label>${meter(encaisse, num(e.plafondCA))}</div>
-            ${e.regime === "franchise" ? `<div><label>Seuil de franchise de TVA : ${euro(encaisse)} / ${euro(num(e.seuilTva))}</label>${meter(encaisse, num(e.seuilTva))}</div>` : ""}
-            <div class="hint">Montants modifiables dans les Réglages : vérifiez les seuils en vigueur sur economie.gouv.fr / urssaf.fr.</div>
+            <div class="seuil-grp">Plafond micro-entreprise</div>
+            ${seuil("Prestations de services", encServ, e.plafondCA)}
+            ${seuil("Total ventes + services" + (encVente ? " (dont ventes " + euro(encVente) + ")" : ""), encaisse, e.plafondVente)}
+            ${e.regime === "franchise" ? `<div class="seuil-grp">Franchise de TVA</div>
+            ${seuil("Prestations de services", encServ, e.seuilTva)}
+            ${seuil("Total ventes + services", encaisse, e.seuilTvaVente)}` : ""}
+            <div class="hint">Activité mixte : la part « services » a son propre plafond, et le total ventes + services ne doit pas dépasser celui des ventes. Ventes = lignes de catégorie ${vCats.length ? vCats.map((c) => "« " + esc(c) + " »").join(", ") : "(aucune)"}. Montants modifiables dans les Réglages : vérifiez les seuils en vigueur sur urssaf.fr.</div>
           </div>
         </div>
         <div class="panel">
@@ -464,6 +523,193 @@
       pendingImport = d.id; go("#/doc/" + d.id);
     });
     $$("[data-open]").forEach((tr) => tr.addEventListener("click", () => go("#/doc/" + tr.dataset.open)));
+  }
+
+  /* ---------- Suivi financier ----------
+     Reprend la logique du Google Sheet « Bilan » : encaissé du mois (factures payées et avoirs
+     remboursés, à la date de paiement), cotisations URSSAF et impôt (VL) selon le taux de la
+     catégorie de chaque ligne, réserve en % de l'encaissé, disponible = encaissé − le reste ;
+     « Viré au perso » se saisit, et le reste sur le compte pro passe d'une année à l'autre. */
+  let suiviYear = new Date().getFullYear();
+  const suiviOf = (y) => store.suivi[y] || {};
+  function suiviYears() {
+    const ys = new Set([new Date().getFullYear()]);
+    store.docs.forEach((d) => { if (d.statut === "payee" && d.paiement && d.paiement.date) ys.add(+d.paiement.date.slice(0, 4)); });
+    Object.keys(store.suivi).forEach((k) => ys.add(+k));
+    return [...ys].filter((y) => y > 2000).sort((a, b) => a - b);
+  }
+  /* Réglages de l'année : versement libératoire et réserve reprennent ceux de l'année précédente. */
+  function suiviCfg(y) {
+    let vl = false, reserve = 15;
+    suiviYears().filter((k) => k <= y).concat(y).forEach((k) => {
+      const s = suiviOf(k);
+      if (s.vl != null) vl = !!s.vl;
+      if (s.reserve != null && s.reserve !== "") reserve = num(s.reserve);
+    });
+    return { vl, reserve };
+  }
+  function suiviData(y) {
+    const cfg = suiviCfg(y), taux = store.emetteur.taux || {}, missing = new Set(), cats = [];
+    const months = MONTHS.map(() => ({ ca: 0, u: 0, vl: 0, res: 0, cats: {} }));
+    const rows = [];
+    store.docs.forEach((d) => {
+      if (d.type === "devis" || d.statut !== "payee" || !d.paiement || !d.paiement.date || +d.paiement.date.slice(0, 4) !== y) return;
+      sheetRows(d).forEach((r) => {
+        const t = taux[r[3]];
+        if (!t && r[5]) missing.add(r[3]);
+        const amt = r[5], u = amt * num(t && t.u) / 100, vl = cfg.vl ? amt * num(t && t.vl) / 100 : 0, res = amt * cfg.reserve / 100;
+        const m = months[+r[0].slice(5, 7) - 1];
+        m.ca += amt; m.u += u; m.vl += vl; m.res += res; m.cats[r[3]] = (m.cats[r[3]] || 0) + amt;
+        if (!cats.includes(r[3])) cats.push(r[3]);
+        rows.push({ r, u: round2(u), vl: round2(vl), res: round2(res), dispo: round2(amt - u - vl - res) });
+      });
+    });
+    rows.sort((a, b) => a.r[0].localeCompare(b.r[0]) || String(a.r[6]).localeCompare(String(b.r[6])));
+    const vire = suiviOf(y).vire || [];
+    const report = suiviReport(y);
+    let reste = report;
+    const tot = { ca: 0, u: 0, vl: 0, res: 0, dispo: 0, vire: 0 };
+    months.forEach((m, i) => {
+      ["ca", "u", "vl", "res"].forEach((k) => { m[k] = round2(m[k]); });
+      m.dispo = round2(m.ca - m.u - m.vl - m.res);
+      m.vire = vire[i] === null || vire[i] === undefined || vire[i] === "" ? null : num(vire[i]);
+      reste = round2(reste + m.dispo - (m.vire || 0));
+      m.reste = reste;
+      ["ca", "u", "vl", "res", "dispo"].forEach((k) => { tot[k] = round2(tot[k] + m[k]); });
+      tot.vire = round2(tot.vire + (m.vire || 0));
+    });
+    const order = sheetCats().filter((c) => cats.includes(c)).concat(cats.filter((c) => !sheetCats().includes(c)));
+    return { y, cfg, months, rows, tot, report, reste, cats: order, missing: [...missing] };
+  }
+  /* Reste sur le compte pro au 1er janvier : saisi pour la première année suivie, calculé ensuite. */
+  function suiviReport(y) {
+    const first = suiviYears()[0];
+    if (y <= first) return num(suiviOf(y).report);
+    return suiviData(y - 1).reste;
+  }
+  function suiviVireAvant(y) {
+    return round2(Object.keys(store.suivi).filter((k) => +k < y).reduce((a, k) => a + (suiviOf(k).vire || []).reduce((b, v) => b + num(v), 0), 0));
+  }
+  function setSuivi(y, patch) {
+    store.suivi[y] = Object.assign({}, store.suivi[y], patch);
+    save();
+  }
+
+  function renderSuivi() {
+    const y = suiviYear, D = suiviData(y), first = suiviYears()[0];
+    const now = new Date(), curY = now.getFullYear(), curM = now.getMonth();
+    const future = (i) => y > curY || (y === curY && i > curM);
+    const cell = (v) => (v ? euro(v) : `<span class="sub">—</span>`);
+    const quarter = (q) => {
+      const ms = D.months.slice(q * 3, q * 3 + 3);
+      return D.cats.map((c) => round2(ms.reduce((a, m) => a + (m.cats[c] || 0), 0))).concat(round2(ms.reduce((a, m) => a + m.ca, 0)));
+    };
+    const vireAvant = suiviVireAvant(y);
+    const resteNow = y === curY ? D.months[curM].reste : D.reste;
+    const aPayer = round2(D.tot.u + D.tot.vl);
+
+    app.innerHTML = `
+      <div class="page-head">
+        <h2>Suivi financier</h2>
+        <select id="suYear" style="width:auto">${suiviYears().slice().reverse().map((yy) => `<option ${yy === y ? "selected" : ""}>${yy}</option>`).join("")}</select>
+        <button class="btn btn-sm" id="suNext" type="button" title="Commencer le suivi de l'année ${suiviYears().slice(-1)[0] + 1}">＋ Année</button>
+        <div class="spacer"></div>
+        <button class="btn" id="suExport" type="button">⬇ Exporter ${y} (Excel / CSV)</button>
+      </div>
+      ${D.missing.length ? `<div class="notice warn" style="margin-bottom:14px">Aucun taux pour la catégorie ${D.missing.map((c) => "« " + esc(c) + " »").join(", ")} : ses cotisations comptent pour 0. <a href="#/reglages">Compléter les taux</a>.</div>` : ""}
+      <div class="kpis">
+        <div class="kpi"><div class="k-lbl">Encaissé en ${y}</div><div class="k-val">${euro(D.tot.ca)}</div><div class="k-sub">factures payées, avoirs déduits</div></div>
+        <div class="kpi"><div class="k-lbl">URSSAF${D.cfg.vl ? " + impôt" : ""}</div><div class="k-val">${euro(aPayer)}</div><div class="k-sub">${D.cfg.vl ? "cotisations " + euro(D.tot.u) + " · impôt " + euro(D.tot.vl) : "cotisations sur l'encaissé"}</div></div>
+        <div class="kpi"><div class="k-lbl">Disponible en ${y}</div><div class="k-val">${euro(D.tot.dispo)}</div><div class="k-sub">après réserve de ${euro(D.tot.res)}</div></div>
+        <div class="kpi"><div class="k-lbl">Reste sur le compte pro</div><div class="k-val">${euro(resteNow)}</div><div class="k-sub">${y === curY ? "à ce jour (" + MONTHS[curM].toLowerCase() + ")" : "au 31 décembre " + y}</div></div>
+      </div>
+      <div class="panel" style="margin-bottom:18px">
+        <div class="panel-body su-opts">
+          <label class="check"><input type="checkbox" id="suVl" ${D.cfg.vl ? "checked" : ""}> Versement libératoire de l'impôt choisi en ${y}</label>
+          <label class="inline">Réserve (mois creux, CFE) <input class="cell" type="number" id="suRes" step="any" min="0" max="100" value="${D.cfg.reserve}"> %</label>
+          ${y === first ? `<label class="inline">Solde du compte pro au 1er janvier ${y} <input class="cell" type="number" id="suReport" step="0.01" value="${suiviOf(y).report == null ? "" : esc(suiviOf(y).report)}" placeholder="0"> €</label>` : ""}
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">Bilan mensuel ${y}</div>
+        <div class="table-scroll"><table class="table su-table">
+          <thead><tr><th>Mois</th><th class="r">Encaissé</th><th class="r">URSSAF</th><th class="r">Impôt (VL)</th><th class="r">Réserve</th><th class="r">Disponible</th><th class="r">Viré au perso</th><th class="r">Reste sur le compte pro</th><th></th></tr></thead>
+          <tbody>
+            <tr class="su-report"><td>${y === first ? "Solde au 1er janvier" : "Report " + (y - 1)}</td><td colspan="5"></td><td class="r num sub">${vireAvant ? euro(vireAvant) + " avant" : ""}</td><td class="r num">${euro(D.report)}</td><td></td></tr>
+            ${D.months.map((m, i) => `<tr class="${future(i) ? "su-future" : ""}${y === curY && i === curM ? " su-now" : ""}">
+              <td>${MONTHS[i]}</td><td class="r num">${cell(m.ca)}</td><td class="r num">${cell(m.u)}</td><td class="r num">${cell(m.vl)}</td><td class="r num">${cell(m.res)}</td>
+              <td class="r num">${cell(m.dispo)}</td>
+              <td class="r"><input class="cell" type="number" step="0.01" min="0" data-vire="${i}" value="${m.vire === null ? "" : m.vire}" placeholder="—"></td>
+              <td class="r num"><b>${euro(m.reste)}</b></td>
+              <td class="r">${m.ca || m.vire ? `<button class="btn btn-sm btn-icon" type="button" data-exp="${i}" title="Exporter ${MONTHS[i].toLowerCase()} ${y}">⬇</button>` : ""}</td></tr>`).join("")}
+            <tr class="su-total"><td>Total ${y}</td><td class="r num">${euro(D.tot.ca)}</td><td class="r num">${euro(D.tot.u)}</td><td class="r num">${euro(D.tot.vl)}</td><td class="r num">${euro(D.tot.res)}</td><td class="r num">${euro(D.tot.dispo)}</td><td class="r num">${euro(D.tot.vire)}</td><td class="r num">${euro(D.reste)}</td><td></td></tr>
+          </tbody>
+        </table></div>
+        <div class="panel-body"><div class="hint">Viré au perso depuis le début : <b>${euro(round2(vireAvant + D.tot.vire))}</b>. Les montants viennent des factures marquées payées (à leur date de paiement) et des avoirs remboursés ; les taux se règlent dans <a href="#/reglages">Réglages › Suivi financier</a>.</div></div>
+      </div>
+      <div class="panel" style="margin-top:18px">
+        <div class="panel-head">À déclarer à l'URSSAF (${y})</div>
+        ${D.cats.length ? `<div class="table-scroll"><table class="table su-table">
+          <thead><tr><th>Période</th>${D.cats.map((c) => `<th class="r">${esc(c)}</th>`).join("")}<th class="r">Total</th></tr></thead>
+          <tbody>${[0, 1, 2, 3].map((q) => D.months.slice(q * 3, q * 3 + 3).map((m, k) => `<tr class="${future(q * 3 + k) ? "su-future" : ""}"><td>${MONTHS[q * 3 + k]}</td>${D.cats.map((c) => `<td class="r num">${cell(round2(m.cats[c] || 0))}</td>`).join("")}<td class="r num">${cell(m.ca)}</td></tr>`).join("")
+            + `<tr class="su-quarter"><td>${q ? q + 1 + "<sup>e</sup>" : "1<sup>er</sup>"} trimestre</td>${quarter(q).map((v) => `<td class="r num">${cell(v)}</td>`).join("")}</tr>`).join("")}
+          <tr class="su-total"><td>Total ${y}</td>${D.cats.map((c) => `<td class="r num">${euro(round2(D.months.reduce((a, m) => a + (m.cats[c] || 0), 0)))}</td>`).join("")}<td class="r num">${euro(D.tot.ca)}</td></tr></tbody>
+        </table></div>
+        <div class="panel-body"><div class="hint">Chiffre d'affaires encaissé par catégorie, à reporter sur votre déclaration mensuelle ou trimestrielle (autoentrepreneur.urssaf.fr).</div></div>` : `<div class="empty">Aucun encaissement en ${y}.</div>`}
+      </div>`;
+
+    $("#suYear").addEventListener("change", (ev) => { suiviYear = +ev.target.value; renderSuivi(); });
+    $("#suNext").addEventListener("click", () => {
+      const ny = suiviYears().slice(-1)[0] + 1;
+      if (!store.suivi[ny]) setSuivi(ny, {});
+      suiviYear = ny; renderSuivi();
+    });
+    $("#suVl").addEventListener("change", (ev) => { setSuivi(y, { vl: ev.target.checked }); renderSuivi(); });
+    const rerender = () => requestAnimationFrame(() => {
+      const a = document.activeElement, keep = a && a.dataset ? (a.dataset.vire !== undefined ? '[data-vire="' + a.dataset.vire + '"]' : a.id ? "#" + a.id : null) : null;
+      renderSuivi();
+      if (keep && $(keep)) { $(keep).focus(); if ($(keep).select) $(keep).select(); }
+    });
+    $("#suRes").addEventListener("change", (ev) => { setSuivi(y, { reserve: Math.min(100, Math.max(0, num(ev.target.value))) }); rerender(); });
+    if ($("#suReport")) $("#suReport").addEventListener("change", (ev) => { setSuivi(y, { report: ev.target.value === "" ? null : round2(num(ev.target.value)) }); rerender(); });
+    $$("[data-vire]").forEach((inp) => inp.addEventListener("change", () => {
+      const v = (suiviOf(y).vire || []).slice();
+      while (v.length < 12) v.push(null);
+      v[+inp.dataset.vire] = inp.value === "" ? null : round2(num(inp.value));
+      setSuivi(y, { vire: v }); rerender();
+    }));
+    $("#suExport").addEventListener("click", () => exportSuivi(y));
+    $$("[data-exp]").forEach((b) => b.addEventListener("click", () => exportSuivi(y, +b.dataset.exp)));
+  }
+
+  /* Export CSV (séparateur « ; », virgule décimale : s'ouvre directement dans Excel). */
+  function exportSuivi(y, month) {
+    const D = suiviData(y), one = month !== undefined;
+    const nb = (n) => String(round2(n || 0)).replace(".", ",");
+    const cell = (v) => { v = String(v == null ? "" : v); return /[;"\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    const label = one ? MONTHS[month] + " " + y : String(y);
+    const rows = [["Suivi financier " + label], [],
+      ["Mois", "Encaissé", "URSSAF", "Impôt (VL)", "Réserve", "Disponible", "Viré au perso", "Reste sur le compte pro"]];
+    if (!one) rows.push([y === suiviYears()[0] ? "Solde au 1er janvier" : "Report " + (y - 1), "", "", "", "", "", "", nb(D.report)]);
+    D.months.forEach((m, i) => {
+      if (one && i !== month) return;
+      rows.push([MONTHS[i] + " " + y, nb(m.ca), nb(m.u), nb(m.vl), nb(m.res), nb(m.dispo), m.vire === null ? "" : nb(m.vire), nb(m.reste)]);
+    });
+    if (!one) rows.push(["Total " + y, nb(D.tot.ca), nb(D.tot.u), nb(D.tot.vl), nb(D.tot.res), nb(D.tot.dispo), nb(D.tot.vire), nb(D.reste)]);
+    rows.push([], ["Versement libératoire", D.cfg.vl ? "Oui" : "Non", "", "Réserve", nb(D.cfg.reserve) + " %"]);
+    rows.push([], ["Encaissements"], ["Date", "Client", "Prestation", "Catégorie", "Type", "Montant encaissé", "N° de facture", "Mode de règlement", "URSSAF", "Impôt (VL)", "Réserve", "Disponible"]);
+    const det = D.rows.filter((x) => !one || +x.r[0].slice(5, 7) - 1 === month);
+    det.forEach((x) => { const r = x.r; rows.push([frDate(r[0]), r[1], r[2], r[3], r[4], nb(r[5]), r[6], r[7], nb(x.u), nb(x.vl), nb(x.res), nb(x.dispo)]); });
+    if (!det.length) rows.push(["Aucun encaissement"]);
+    rows.push([], ["À déclarer à l'URSSAF"], ["Période"].concat(D.cats, ["Total"]));
+    D.months.forEach((m, i) => {
+      if (one && i !== month) return;
+      rows.push([MONTHS[i] + " " + y].concat(D.cats.map((c) => nb(m.cats[c])), [nb(m.ca)]));
+    });
+    if (!one) rows.push(["Total " + y].concat(D.cats.map((c) => nb(D.months.reduce((a, m) => a + (m.cats[c] || 0), 0))), [nb(D.tot.ca)]));
+    const csv = rows.map((r) => r.map(cell).join(";")).join("\r\n");
+    const name = "suivi-financier-" + y + (one ? "-" + String(month + 1).padStart(2, "0") : "") + ".csv";
+    saveText(name, csv, "text/csv", "CSV pour Excel (*.csv)|*.csv").catch((e) => notify("Export impossible : " + e.message));
   }
 
   /* Enregistre un fichier texte : boîte « Enregistrer sous » dans DG-Dev Gestion, téléchargement sinon. */
@@ -603,7 +849,7 @@
     const presta = store.prestations.map((p) => `<option value="${p.id}">${esc(p.libelle)}${p.pu ? " — " + euro(p.pu) + "/" + esc(p.unite) : ""}</option>`).join("");
 
     app.innerHTML = `
-      <div class="page-head no-print">
+      <div class="page-head sticky no-print">
         <a class="btn" href="#/documents">← Documents</a>
         <h2>${esc(docTitle(doc))}</h2> ${badge(doc)}
         <div class="spacer"></div>
@@ -1439,18 +1685,46 @@ ${lines}
   }
 
   /* =================== Réglages =================== */
+  const foldsOpen = new Set();
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const settingsDirty = () => !!setDraft && JSON.stringify(setDraft) !== JSON.stringify(store.emetteur);
+  function commitSettings() {
+    if (!setDraft) return;
+    const urlChanged = (setDraft.sheetUrl || "") !== (store.emetteur.sheetUrl || "");
+    store.emetteur = clone(setDraft);
+    save(true);
+    const st = $("#s_sheetState"); if (st) st.innerHTML = sheetStateHTML();
+    if (urlChanged && sheetOn()) sheetFlush(true);
+  }
+  // Ctrl+S dans les réglages = Enregistrer
+  document.addEventListener("keydown", (ev) => {
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s" && setDraft && $("#s_save")) { ev.preventDefault(); if (settingsDirty()) $("#s_save").click(); }
+  });
+
   function renderSettings() {
-    const e = store.emetteur;
-    if (!e.sheetKey) {
+    const se = store.emetteur;
+    if (!se.sheetKey) {
       const b = new Uint8Array(18); crypto.getRandomValues(b);
-      e.sheetKey = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join(""); save(true);
+      se.sheetKey = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join(""); save(true);
+      if (setDraft) setDraft.sheetKey = se.sheetKey;
     }
-    const f = (id, label, val, opts) => `<div><label for="s_${id}">${label}</label>${opts && opts.area ? `<textarea id="s_${id}" data-s="${id}" placeholder="${esc(opts.ph || "")}">${esc(val)}</textarea>` : `<input id="s_${id}" data-s="${id}" ${opts && opts.type ? `type="${opts.type}" step="any"` : ""} value="${esc(val)}" placeholder="${esc((opts && opts.ph) || "")}">`}${opts && opts.hint ? `<div class="hint">${opts.hint}</div>` : ""}</div>`;
+    if (!setDraft) setDraft = clone(se);
+    const e = setDraft;
+    /* Section repliable : fermée par défaut, l'état ouvert est gardé tant que l'application tourne. */
+    const tauxRows = () => sheetCats().map((c) => {
+      const t = (e.taux || {})[c] || {}, v = (x) => (x === undefined || x === null || x === "" ? "" : x);
+      return `<tr><td>${esc(c)}</td><td class="r"><input class="cell" type="number" step="any" min="0" data-taux="${esc(c)}" data-tk="u" value="${v(t.u)}" placeholder="0"></td><td class="r"><input class="cell" type="number" step="any" min="0" data-taux="${esc(c)}" data-tk="vl" value="${v(t.vl)}" placeholder="0"></td></tr>`;
+    }).join("");
+        const f = (id, label, val, opts) => `<div><label for="s_${id}">${label}</label>${opts && opts.area ? `<textarea id="s_${id}" data-s="${id}" placeholder="${esc(opts.ph || "")}">${esc(val)}</textarea>` : `<input id="s_${id}" data-s="${id}" ${opts && opts.type ? `type="${opts.type}" step="any"` : ""} value="${esc(val)}" placeholder="${esc((opts && opts.ph) || "")}">`}${opts && opts.hint ? `<div class="hint">${opts.hint}</div>` : ""}</div>`;
     app.innerHTML = `
-      <div class="page-head"><h2>Réglages</h2><div class="spacer"></div><span class="hint">Enregistrement automatique</span></div>
+      <div class="page-head sticky"><h2>Réglages</h2>
+        <button class="btn btn-sm" id="s_foldAll" type="button"></button>
+        <div class="spacer"></div><span class="dirty-flag" id="s_dirty"></span>
+        <button class="btn" id="s_cancel" type="button">Annuler</button>
+        <button class="btn btn-primary" id="s_save" type="button" title="Ctrl+S">💾 Enregistrer</button></div>
       <div class="grid2" id="settingsForm">
         <div style="display:flex; flex-direction:column; gap:18px">
-          <div class="panel"><div class="panel-head">Mon entreprise (émetteur)</div><div class="panel-body">
+          <details class="panel fold" data-fold="entreprise" ${foldsOpen.has("entreprise") ? "open" : ""}><summary class="panel-head">Mon entreprise (émetteur)<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
             <div><label>Logo</label><div class="field-logo"><img id="s_logoPrev" src="${esc(e.logo || DEFAULT_LOGO)}" alt=""><input type="file" id="s_logo" accept="image/*"><button class="btn btn-sm" id="s_logoReset" type="button">Par défaut</button></div></div>
             ${f("nom", "Nom (avec la mention « EI »)", e.nom, { hint: "Obligatoire pour une entreprise individuelle : nom et prénom suivis de « EI » ou « Entrepreneur individuel »." })}
             ${f("tagline", "Nom commercial / sous-titre", e.tagline)}
@@ -1459,14 +1733,14 @@ ${lines}
             <div class="row2">${f("email", "E-mail", e.email)}${f("tel", "Téléphone", e.tel)}</div>
             ${f("site", "Site web", e.site)}
             ${f("assurance", "Assurance RC Pro (optionnel)", e.assurance, { ph: "Assureur, n° de contrat, zone couverte" })}
-          </div></div>
-          <div class="panel"><div class="panel-head">Coordonnées bancaires</div><div class="panel-body">
+          </div></details>
+          <details class="panel fold" data-fold="banque" ${foldsOpen.has("banque") ? "open" : ""}><summary class="panel-head">Coordonnées bancaires<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
             ${f("iban", "IBAN", e.iban)}
             <div class="row2">${f("bic", "BIC", e.bic)}${f("banque", "Banque", e.banque)}</div>
-          </div></div>
+          </div></details>
         </div>
         <div style="display:flex; flex-direction:column; gap:18px">
-          <div class="panel"><div class="panel-head">Facturation par défaut</div><div class="panel-body">
+          <details class="panel fold" data-fold="facturation" ${foldsOpen.has("facturation") ? "open" : ""}><summary class="panel-head">Facturation par défaut<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
             <div class="row2">
               <div><label for="s_regime">Régime de TVA</label><select id="s_regime" data-s="regime"><option value="franchise" ${e.regime === "franchise" ? "selected" : ""}>Franchise en base (art. 293 B)</option><option value="tva" ${e.regime === "tva" ? "selected" : ""}>Assujetti à la TVA</option></select></div>
               ${f("tauxTva", "Taux de TVA (%)", e.tauxTva, { type: "number" })}
@@ -1479,12 +1753,30 @@ ${lines}
             ${f("naturesPerso", "Natures de l'opération personnalisées", e.naturesPerso || "", { area: true, ph: "Une par ligne, ex. :\nPrestation de services — développement web", hint: "S'ajoutent aux 3 choix légaux (prestation de services, livraison de biens, mixte) dans les listes déroulantes." })}
             ${f("conditions", "Conditions de règlement", e.conditions, { area: true })}
             ${f("mentions", "Mentions supplémentaires (bas de page)", e.mentions, { area: true, hint: "Les mentions légales (TVA, pénalités, indemnité de 40 €, EI, SIRET) sont ajoutées automatiquement." })}
-          </div></div>
-          <div class="panel"><div class="panel-head">Seuils suivis au tableau de bord</div><div class="panel-body">
-            <div class="row2">${f("plafondCA", "Plafond CA micro (€)", e.plafondCA, { type: "number" })}${f("seuilTva", "Seuil franchise TVA (€)", e.seuilTva, { type: "number" })}</div>
-            <div class="hint">Valeurs indicatives pour les prestations de services : vérifiez les montants en vigueur.</div>
-          </div></div>
-          <div class="panel"><div class="panel-head">Suivi financier (Google Sheet)</div><div class="panel-body">
+          </div></details>
+          <details class="panel fold" data-fold="seuils" ${foldsOpen.has("seuils") ? "open" : ""}><summary class="panel-head">Seuils suivis au tableau de bord<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
+            <div class="hint">Deux activités : les <b>prestations de services</b> ont leur propre plafond, et le <b>total</b> (ventes de marchandises + services) ne doit pas dépasser celui des ventes.</div>
+            <div class="row2">${f("plafondCA", "Plafond micro : services (€)", e.plafondCA, { type: "number" })}${f("plafondVente", "Plafond micro : total ventes + services (€)", e.plafondVente, { type: "number" })}</div>
+            <div class="row2">${f("seuilTva", "Franchise TVA : services (€)", e.seuilTva, { type: "number" })}${f("seuilTvaVente", "Franchise TVA : total ventes + services (€)", e.seuilTvaVente, { type: "number" })}</div>
+            ${f("venteCats", "Catégories comptées comme ventes de marchandises", e.venteCats || "", { area: true, ph: "Vente de matériel", hint: "Une par ligne, parmi les catégories du suivi financier (choisies sur chaque ligne de facture). Les autres catégories comptent comme services." })}
+            <div class="hint">Valeurs indicatives (2026) : vérifiez les montants en vigueur sur urssaf.fr.</div>
+          </div></details>
+          <details class="panel fold" data-fold="sheet" ${foldsOpen.has("sheet") ? "open" : ""}><summary class="panel-head">Suivi financier<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
+            <div class="hint">Chaque ligne de facture porte une <b>catégorie</b> et un <b>type</b>. La page <a href="#/suivi">Suivi financier</a> en tire, mois par mois, l'encaissé, les cotisations URSSAF, l'impôt (versement libératoire) et ce qui reste disponible.</div>
+            <div class="row2">
+              <div><label for="s_sheetCat">Catégorie par défaut</label><select id="s_sheetCat" data-s="sheetCat">${listOptions(sheetCats(), lineCat())}</select></div>
+              <div><label for="s_sheetType">Type par défaut</label><select id="s_sheetType" data-s="sheetType">${listOptions(sheetTypes(), lineTyp())}</select></div>
+            </div>
+            <div class="row2">
+              ${f("sheetCats", "Catégories", e.sheetCats, { area: true, ph: SHEET_CATS.join("\n"), hint: "Une par ligne (les mêmes que l'onglet « Options des listes déroulantes » si vous utilisez le Google Sheet)." })}
+              ${f("sheetTypes", "Types de prestation", e.sheetTypes, { area: true, ph: SHEET_TYPES.join("\n") })}
+            </div>
+            <div><label>Taux par catégorie (% de l'encaissé)</label>
+              <table class="table taux-table"><thead><tr><th>Catégorie</th><th class="r">URSSAF</th><th class="r">Impôt (VL)</th></tr></thead><tbody id="s_tauxBody">${tauxRows()}</tbody></table>
+              <div class="hint">URSSAF : cotisations sociales + formation professionnelle. Impôt (VL) : versement libératoire, compté seulement les années où vous l'avez choisi (case sur la page Suivi financier). Pendant l'ACRE, saisissez les taux réduits. Vérifiez les taux en vigueur sur urssaf.fr.</div>
+            </div>
+          </div></details>
+          <details class="panel fold" data-fold="sheet" ${foldsOpen.has("sheet") ? "open" : ""}><summary class="panel-head">Google Sheet (optionnel)<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
             <div class="hint">Une facture marquée <b>payée</b> ajoute ses lignes à l'onglet « Encaissements » de votre fichier (une ligne par catégorie et type de prestation, choisis sur chaque ligne du document) ; « Annuler le paiement » les retire. Un avoir remboursé s'y ajoute en négatif. Hors connexion, les envois attendent et repartent seuls.</div>
             <details class="sheet-setup"><summary>Mise en place (une seule fois)</summary>
               <ol class="hint">
@@ -1498,29 +1790,24 @@ ${lines}
               <pre class="sheet-script" id="s_script">${esc(sheetScript())}</pre>
               <button class="btn btn-sm" id="s_copyScript" type="button" style="align-self:flex-start">📋 Copier le script</button>
             </details>
+            <div class="hint">Facultatif : le suivi financier est calculé dans l'application. Le fichier Google Sheet n'est qu'une copie, si vous voulez la garder.</div>
             ${f("sheetUrl", "Adresse du script (application Web)", e.sheetUrl, { ph: "https://script.google.com/macros/s/…/exec" })}
-            <div class="row2">
-              <div><label for="s_sheetCat">Catégorie par défaut</label><select id="s_sheetCat" data-s="sheetCat">${listOptions(sheetCats(), lineCat())}</select></div>
-              <div><label for="s_sheetType">Type par défaut</label><select id="s_sheetType" data-s="sheetType">${listOptions(sheetTypes(), lineTyp())}</select></div>
-            </div>
-            <div class="row2">
-              ${f("sheetCats", "Catégories", e.sheetCats, { area: true, ph: SHEET_CATS.join("\n"), hint: "Une par ligne, comme dans l'onglet « Options des listes déroulantes »." })}
-              ${f("sheetTypes", "Types de prestation", e.sheetTypes, { area: true, ph: SHEET_TYPES.join("\n") })}
-            </div>
             <div class="hint" id="s_sheetState">${sheetStateHTML()}</div>
             <div style="display:flex; gap:8px; flex-wrap:wrap">
               <button class="btn" id="s_sheetTest" type="button">🔌 Tester</button>
               <button class="btn" id="s_sheetRetry" type="button">↻ Envoyer maintenant</button>
               <button class="btn" id="s_sheetAll" type="button">↗ Reporter les paiements de ${new Date().getFullYear()}</button>
             </div>
-          </div></div>
-          <div class="panel"><div class="panel-head">Suivi du temps</div><div class="panel-body">
+          </div></details>
+          <details class="panel fold" data-fold="temps" ${foldsOpen.has("temps") ? "open" : ""}><summary class="panel-head">Suivi du temps<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
             <div class="hint">${EMBEDDED ? "Reprendre les coordonnées saisies dans les anciens réglages de facturation (version 1.0)." : "Reprendre les coordonnées saisies dans les réglages de DG-Dev Gestion (fichier <code>%APPDATA%\\SuiviTemps\\suivitemps.db</code>)."}</div>
             <button class="btn" id="s_fromTT" type="button" style="align-self:flex-start">⏱ Reprendre les coordonnées</button>
-          </div></div>
-          <div class="panel"><div class="panel-head">Sauvegarde &amp; archives</div><div class="panel-body">
+          </div></details>
+          <details class="panel fold" data-fold="sauvegarde" ${foldsOpen.has("sauvegarde") ? "open" : ""}><summary class="panel-head">Sauvegarde &amp; archives<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
             ${EMBEDDED ? `
-            <div class="hint">Clients, devis, factures et avoirs sont enregistrés dans la base de DG-Dev Gestion, avec le suivi du temps. Une copie de cette base est faite <b>automatiquement chaque jour</b> au démarrage (30 dernières gardées) et chaque document émis est <b>archivé en PDF</b>, dans <code>Documents\\DG-Dev Gestion</code>.</div>
+            <div class="hint">Clients, devis, factures et avoirs sont enregistrés dans la base de DG-Dev Gestion, avec le suivi du temps. Une copie de cette base est faite <b>automatiquement chaque jour</b> au démarrage (30 dernières gardées) et chaque document émis est <b>archivé en PDF</b>. Par défaut dans <code>Documents\\DG-Dev Gestion</code> ; un nouveau dossier (clé USB, dossier synchronisé OneDrive / Google Drive…) s'applique tout de suite, les fichiers déjà faits restent où ils sont.</div>
+            <div class="folder-line"><div><label>Dossier des sauvegardes</label><code id="s_bkDir">…</code></div><button class="btn btn-sm" id="s_bkPick" type="button">Changer…</button><button class="btn btn-sm" id="s_bkDef" type="button">Par défaut</button></div>
+            <div class="folder-line"><div><label>Dossier des archives PDF</label><code id="s_arDir">…</code></div><button class="btn btn-sm" id="s_arPick" type="button">Changer…</button><button class="btn btn-sm" id="s_arDef" type="button">Par défaut</button></div>
             <div class="hint" id="s_bkInfo">…</div>
             <div style="display:flex; gap:8px; flex-wrap:wrap">
               <button class="btn btn-primary" id="s_bkNow" type="button">💾 Sauvegarder maintenant</button>
@@ -1534,30 +1821,57 @@ ${lines}
               <button class="btn ${EMBEDDED ? "" : "btn-primary"}" id="s_export" type="button">⬇ Exporter (JSON)</button>
               <label class="btn" style="margin:0; color:var(--ink)">⬆ Restaurer un export…<input type="file" id="s_import" accept=".json,application/json" hidden></label>
             </div>
-          </div></div>
+          </div></details>
         </div>
       </div>`;
     const root = $("#settingsForm");
     growAll(root);
     $(".sheet-setup").addEventListener("toggle", () => growAll(root));
     root.addEventListener("input", (ev) => {
+      const c = ev.target.dataset.taux;
+      if (c !== undefined) {
+        e.taux = e.taux || {};
+        const t = e.taux[c] = Object.assign({ u: 0, vl: 0 }, e.taux[c]);
+        t[ev.target.dataset.tk] = num(ev.target.value);
+        dirtyUI(); return;
+      }
       const k = ev.target.dataset.s; if (!k) return;
       if (ev.target.tagName === "TEXTAREA") autoGrow(ev.target);
       e[k] = ev.target.type === "number" ? num(ev.target.value) : ev.target.value;
-      save();
+      dirtyUI();
     });
     root.addEventListener("change", (ev) => {
       const k = ev.target.dataset.s;
-      if (k && ev.target.tagName === "SELECT") { e[k] = ev.target.value; save(true); }
-      if (k === "naturesPerso") { $("#s_natureOperation").innerHTML = natureOptions(e.natureOperation); save(true); }
+      if (k && ev.target.tagName === "SELECT") e[k] = ev.target.value;
+      if (k === "naturesPerso") $("#s_natureOperation").innerHTML = natureOptions(e.natureOperation);
       if (k === "sheetCats" || k === "sheetTypes") {
-        $("#s_sheetCat").innerHTML = listOptions(sheetCats(), lineCat()); $("#s_sheetType").innerHTML = listOptions(sheetTypes(), lineTyp()); save(true);
+        $("#s_sheetCat").innerHTML = listOptions(sheetCats(), lineCat()); $("#s_sheetType").innerHTML = listOptions(sheetTypes(), lineTyp());
+        $("#s_tauxBody").innerHTML = tauxRows();
       }
       if (k === "sheetUrl") {
-        e.sheetUrl = e.sheetUrl.trim(); save(true); $("#s_sheetState").innerHTML = sheetStateHTML();
-        if (e.sheetUrl && !sheetOn()) notify("L'adresse doit être celle de l'application Web du script : elle commence par https://script.google.com/");
+        e.sheetUrl = e.sheetUrl.trim(); ev.target.value = e.sheetUrl;
+        if (e.sheetUrl && !/^https:\/\/script\.google\.com\//i.test(e.sheetUrl)) notify("L'adresse doit être celle de l'application Web du script : elle commence par https://script.google.com/");
       }
+      dirtyUI();
     });
+    // Enregistrer / Annuler / Tout déplier
+    const dirtyUI = () => {
+      const d = settingsDirty();
+      $("#s_dirty").textContent = d ? "● Modifications non enregistrées" : "✓ Enregistré";
+      $("#s_dirty").classList.toggle("on", d);
+      $("#s_save").disabled = !d; $("#s_cancel").disabled = !d;
+    };
+    const foldUI = () => { const all = $$("details.fold", root); $("#s_foldAll").textContent = all.every((x) => x.open) ? "Tout replier" : "Tout déplier"; };
+    $$("details.fold", root).forEach((x) => x.addEventListener("toggle", () => {
+      if (x.open) foldsOpen.add(x.dataset.fold); else foldsOpen.delete(x.dataset.fold);
+      growAll(x); foldUI();
+    }));
+    $("#s_foldAll").addEventListener("click", () => { const all = $$("details.fold", root), open = !all.every((x) => x.open); all.forEach((x) => { x.open = open; }); });
+    $("#s_save").addEventListener("click", () => { commitSettings(); dirtyUI(); toast("Réglages enregistrés"); });
+    $("#s_cancel").addEventListener("click", () => { setDraft = null; renderSettings(); toast("Modifications annulées"); });
+    dirtyUI(); foldUI();
+    /* Les boutons qui envoient au Google Sheet utilisent les réglages enregistrés. */
+    const needSaved = () => { if (!settingsDirty()) return false; notify("Enregistrez d'abord vos réglages (bouton « Enregistrer » en haut).", { tone: "info", title: "Réglages non enregistrés" }); return true; };
     $("#s_copyScript").addEventListener("click", () => {
       const done = () => toast("Script copié : collez-le dans Apps Script");
       if (navigator.clipboard) navigator.clipboard.writeText(sheetScript()).then(done).catch(() => selectScript());
@@ -1565,11 +1879,13 @@ ${lines}
     });
     const selectScript = () => { const r = document.createRange(); r.selectNodeContents($("#s_script")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); toast("Script sélectionné : Ctrl+C pour le copier"); };
     $("#s_sheetTest").addEventListener("click", () => {
+      if (needSaved()) return;
       if (!sheetOn()) { notify("Collez d'abord l'adresse de l'application Web du script (https://script.google.com/…/exec)."); return; }
       sheetPost({ action: "ping" }).then((r) => notify("Les paiements seront reportés dans l'onglet « Encaissements » du fichier « " + (r.fichier || "Google Sheet") + " ».", { tone: "info", title: "Connexion réussie" })).catch((err) => notify("Connexion impossible : " + err.message));
     });
     $("#s_sheetRetry").addEventListener("click", () => { if (!store.sheetQueue.length) toast("Rien en attente"); else sheetFlush(); });
     $("#s_sheetAll").addEventListener("click", async () => {
+      if (needSaved()) return;
       if (!sheetOn()) { notify("Collez d'abord l'adresse de l'application Web du script."); return; }
       const y = String(new Date().getFullYear());
       const list = store.docs.filter((d) => (d.type === "facture" || d.type === "avoir") && d.statut === "payee" && d.paiement && String(d.paiement.date).startsWith(y));
@@ -1580,9 +1896,9 @@ ${lines}
     });
     $("#s_logo").addEventListener("change", function () {
       const file = this.files[0]; if (!file) return;
-      resizeImage(file, 480).then((url) => { e.logo = url; save(true); $("#s_logoPrev").src = url; toast("Logo mis à jour"); });
+      resizeImage(file, 480).then((url) => { e.logo = url; $("#s_logoPrev").src = url; dirtyUI(); });
     });
-    $("#s_logoReset").addEventListener("click", () => { e.logo = ""; save(true); $("#s_logoPrev").src = DEFAULT_LOGO; });
+    $("#s_logoReset").addEventListener("click", () => { e.logo = ""; $("#s_logoPrev").src = DEFAULT_LOGO; dirtyUI(); });
     $("#s_export").addEventListener("click", () => {
       saveText("facturation-dg-dev-" + todayISO() + ".json", JSON.stringify(store, null, 2), "application/json", "Sauvegarde JSON (*.json)|*.json")
         .then((path) => { if (!path) return; store.lastBackup = new Date().toISOString(); save(true); renderSettings(); })
@@ -1590,12 +1906,22 @@ ${lines}
     });
     if (EMBEDDED) {
       const info = () => rpc("backupInfo").then((b) => {
-        $("#s_bkInfo").innerHTML = "Dernière sauvegarde de la base : <b>" + (b.last ? frDate(b.last.slice(0, 10)) + " à " + b.last.slice(11, 16) : "aucune") + "</b> — <code>" + esc(b.backupDir) + "</code>";
+        $("#s_bkInfo").innerHTML = "Dernière sauvegarde de la base : <b>" + (b.last ? frDate(b.last.slice(0, 10)) + " à " + b.last.slice(11, 16) : "aucune") + "</b>";
+        $("#s_bkDir").textContent = b.backupDir; $("#s_arDir").textContent = b.archiveDir;
+        $("#s_bkDef").disabled = !!b.backupDefault; $("#s_arDef").disabled = !!b.archiveDefault;
       }).catch(() => { $("#s_bkInfo").textContent = ""; });
       info();
       $("#s_bkNow").addEventListener("click", () => { save(true); rpc("backupNow").then(() => { toast("Base sauvegardée"); info(); }).catch((err) => notify("Sauvegarde impossible : " + err.message)); });
       $("#s_bkOpen").addEventListener("click", () => rpc("openFolder", { kind: "backups" }));
       $("#s_arOpen").addEventListener("click", () => rpc("openFolder", { kind: "archives" }));
+      const pick = (kind, reset) => rpc(reset ? "resetFolder" : "chooseFolder", { kind }).then((dir) => {
+        if (!dir) return;
+        toast((kind === "archives" ? "Archives PDF" : "Sauvegardes") + " : " + dir); info();
+      }).catch((err) => notify("Dossier impossible à utiliser : " + err.message));
+      $("#s_bkPick").addEventListener("click", () => pick("backups"));
+      $("#s_arPick").addEventListener("click", () => pick("archives"));
+      $("#s_bkDef").addEventListener("click", () => pick("backups", true));
+      $("#s_arDef").addEventListener("click", () => pick("archives", true));
     }
     $("#s_import").addEventListener("change", function () {
       const file = this.files[0]; if (!file) return;
@@ -1603,7 +1929,7 @@ ${lines}
         const d = JSON.parse(txt);
         if (!d || !Array.isArray(d.docs) || !d.emetteur) throw new Error("fichier non reconnu");
         if (!(await ask("Restaurer cette sauvegarde ?", "Toutes les données actuelles seront remplacées par celles du fichier (" + d.docs.length + " documents, " + (d.clients || []).length + " clients).", { ok: "Restaurer", tone: "danger" }))) return;
-        store = normalize(d); save(true); toast("Sauvegarde restaurée"); go("#/tableau-de-bord");
+        store = normalize(d); setDraft = null; save(true); toast("Sauvegarde restaurée"); go("#/tableau-de-bord");
       }).catch((err) => notify("Restauration impossible : " + err.message));
     });
     $("#s_fromTT").addEventListener("click", () => pickTT().then(async (tt) => {
@@ -1613,7 +1939,7 @@ ${lines}
       if (!(await ask("Reprendre les coordonnées ?", "Ces champs seront remplacés par les valeurs de DG-Dev Gestion :\n\n" + changes.map((k) => "• " + map[k] + " : " + String(s[k]).replace(/\r?\n/g, ", ")).join("\n"), { ok: "Remplacer" }))) return;
       changes.forEach((k) => { const v = String(s[k]).replace(/\r\n/g, "\n").trim(); e[map[k]] = map[k] === "delaiJours" ? num(v) : v; });
       if (s.company_vat_rate !== undefined) { const r = num(s.company_vat_rate); e.regime = r > 0 ? "tva" : "franchise"; if (r > 0) e.tauxTva = r; }
-      save(true); renderSettings(); toast("Coordonnées reprises depuis DG-Dev Gestion");
+      renderSettings(); toast("Coordonnées reprises : vérifiez puis enregistrez");
     }).catch(() => {}));
   }
 
@@ -1902,6 +2228,7 @@ ${lines}
     window.DGBilling = {
       flush() {
         if (!storeReady) return null;
+        if (setDraft && settingsDirty()) store.emetteur = clone(setDraft);
         clearTimeout(saveTimer);
         saveTimer = null;
         return hostPayload();
