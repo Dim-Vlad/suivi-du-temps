@@ -40,6 +40,21 @@ public partial class BillingWindow : Window
         SourceInitialized += (_, _) => TitleBar.Apply(this);
         Loaded += async (_, _) => await InitWebAsync();
         Closing += OnClosing;
+        ThemeManager.Changed += ApplyTheme;
+        Closed += (_, _) => ThemeManager.Changed -= ApplyTheme;
+    }
+
+    /// <summary>La page suit le thème de l'application (clair / sombre), et non celui de Windows.</summary>
+    private void ApplyTheme(ThemeManager.Theme theme)
+    {
+        var dark = theme == ThemeManager.Theme.Dark;
+        Web.DefaultBackgroundColor = dark
+            ? System.Drawing.Color.FromArgb(0x13, 0x14, 0x1F)
+            : System.Drawing.Color.FromArgb(0xEF, 0xF1, 0xF5);
+        if (Web.CoreWebView2 is { } core)
+            core.Profile.PreferredColorScheme = dark
+                ? CoreWebView2PreferredColorScheme.Dark
+                : CoreWebView2PreferredColorScheme.Light;
     }
 
     private async Task InitWebAsync()
@@ -53,6 +68,7 @@ public partial class BillingWindow : Window
             await Web.EnsureCoreWebView2Async(env);
 
             var core = Web.CoreWebView2;
+            ApplyTheme(ThemeManager.Current);
             core.Settings.AreDevToolsEnabled = Debugger.IsAttached;
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.AreBrowserAcceleratorKeysEnabled = true;
@@ -161,6 +177,11 @@ public partial class BillingWindow : Window
                 "getTimeData" => GetTimeData(),
                 "savePdf" => await SavePdfAsync((string?)p["title"] ?? "document"),
                 "openExternal" => OpenExternal((string?)p["url"]),
+                "saveFile" => SaveFile(p),
+                "archivePdf" => await ArchivePdfAsync((string?)p["title"] ?? "document", (string?)p["year"] ?? ""),
+                "backupInfo" => BackupInfo(),
+                "backupNow" => BackupNowRpc(),
+                "openFolder" => OpenFolder((string?)p["kind"]),
                 _ => throw new InvalidOperationException("Méthode inconnue : " + method)
             };
             Reply(new JsonObject { ["id"] = id, ["result"] = JsonSerializer.SerializeToNode(result) });
@@ -231,17 +252,62 @@ public partial class BillingWindow : Window
         };
         if (dlg.ShowDialog(this) != true) return null;
 
+        await PrintA4Async(dlg.FileName);
+        OpenExternal(dlg.FileName);
+        return dlg.FileName;
+    }
+
+    /// <summary>Le document affiché, imprimé en PDF A4 sans marges ni en-têtes du navigateur.</summary>
+    private async Task PrintA4Async(string path)
+    {
         var ps = Web.CoreWebView2.Environment.CreatePrintSettings();
         ps.ShouldPrintBackgrounds = true;
         ps.ShouldPrintHeaderAndFooter = false;
         ps.MarginTop = ps.MarginBottom = ps.MarginLeft = ps.MarginRight = 0;
         ps.PageWidth = 8.27;   // A4 en pouces
         ps.PageHeight = 11.69;
-        var ok = await Web.CoreWebView2.PrintToPdfAsync(dlg.FileName, ps);
+        var ok = await Web.CoreWebView2.PrintToPdfAsync(path, ps);
         if (!ok) throw new IOException("La création du PDF a échoué.");
+    }
 
-        OpenExternal(dlg.FileName);
+    /// <summary>Archive silencieuse du document émis : Documents\DG-Dev Gestion\Archives\AAAA\titre.pdf.</summary>
+    private async Task<string> ArchivePdfAsync(string title, string year)
+    {
+        var path = BackupService.ArchivePath(year, title);
+        await PrintA4Async(path);
+        return path;
+    }
+
+    /// <summary>params : { name, text, filter } — fichier texte (CSV, JSON) choisi par l'utilisateur.</summary>
+    private string? SaveFile(JsonObject p)
+    {
+        var name = string.Concat(((string?)p["name"] ?? "export.txt").Split(Path.GetInvalidFileNameChars())).Trim();
+        var dlg = new SaveFileDialog
+        {
+            Filter = (string?)p["filter"] ?? "Tous les fichiers (*.*)|*.*",
+            FileName = name,
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
+        };
+        if (dlg.ShowDialog(this) != true) return null;
+        // BOM UTF-8 : Excel lit alors correctement les accents des CSV.
+        File.WriteAllText(dlg.FileName, (string?)p["text"] ?? "", new System.Text.UTF8Encoding(true));
         return dlg.FileName;
+    }
+
+    private object BackupInfo() => new
+    {
+        backupDir = BackupService.BackupDir,
+        archiveDir = BackupService.ArchiveDir,
+        last = BackupService.LastBackup()?.ToString("yyyy-MM-ddTHH:mm:ss")
+    };
+
+    // La page enregistre d'abord ses données (save(true)) avant d'appeler backupNow.
+    private string BackupNowRpc() => BackupService.BackupNow(_repo);
+
+    private static bool OpenFolder(string? kind)
+    {
+        BackupService.OpenFolder(kind == "archives" ? BackupService.ArchiveDir : BackupService.BackupDir);
+        return true;
     }
 
     private static bool OpenExternal(string? target)

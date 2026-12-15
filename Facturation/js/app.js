@@ -76,6 +76,34 @@
     devis: { label: "Devis", prefix: "D" },
     avoir: { label: "Avoir", prefix: "A" }
   };
+  /* Unités proposées (lignes de document et catalogue de prestations). */
+  const UNITS = ["h", "jour", "demi-journée", "forfait", "mois", "an", "unité", "page", "lot", ""];
+  function unitOptions(cur) {
+    cur = cur || "";
+    const list = UNITS.includes(cur) ? UNITS : UNITS.concat([cur]);
+    return list.map((u) => `<option value="${esc(u)}" ${u === cur ? "selected" : ""}>${esc(u) || "—"}</option>`).join("");
+  }
+  /* Types de clients. Tout ce qui n'est pas « part » est un client professionnel (B2B). */
+  const CLIENT_TYPES = [
+    ["pro", "Entreprise / société"],
+    ["ei", "Entrepreneur individuel / micro-entreprise"],
+    ["liberal", "Profession libérale"],
+    ["asso", "Association"],
+    ["public", "Administration / collectivité"],
+    ["part", "Particulier"]
+  ];
+  const clientTypeLabel = (t) => (CLIENT_TYPES.find((x) => x[0] === (t || "pro")) || CLIENT_TYPES[0])[1];
+  /* Nature de l'opération (mention obligatoire sur les factures depuis la réforme de 2026). */
+  const NATURES = ["Prestation de services", "Livraison de biens", "Mixte : livraison de biens et prestation de services"];
+  /* Les 3 catégories légales, plus les libellés ajoutés dans Réglages (un par ligne). */
+  function natureList(cur) {
+    const perso = String(store.emetteur.naturesPerso || "").split("\n").map((s) => s.trim()).filter(Boolean);
+    const list = NATURES.concat(perso.filter((n) => !NATURES.includes(n)));
+    if (cur && !list.includes(cur)) list.push(cur); // libellé retiré des Réglages mais encore utilisé
+    return list;
+  }
+  const natureOptions = (cur) => natureList(cur).map((n) => `<option ${n === cur ? "selected" : ""}>${esc(n)}</option>`).join("");
+  const natureText = (n) => n.charAt(0).toLowerCase() + n.slice(1);
 
   function defaults() {
     return {
@@ -97,6 +125,8 @@
         tauxTva: 20,
         delaiJours: 30,
         validiteDevis: 30,
+        acomptePct: 30,
+        natureOperation: "Prestation de services",
         conditions: "Paiement par virement bancaire.",
         mentions: "",
         assurance: "",
@@ -119,6 +149,17 @@
     const def = defaults();
     d.emetteur = Object.assign(def.emetteur, d.emetteur || {});
     d.clients = d.clients || []; d.prestations = d.prestations || []; d.docs = d.docs || [];
+    // Brouillons créés avant la v1.2 : le nombre de sessions et les heures réelles sortent
+    // du détail imprimé et passent dans les données internes de la ligne (rapport d'heures).
+    d.docs.forEach((doc) => {
+      if (doc.statut !== "brouillon") return;
+      (doc.lignes || []).forEach((l) => {
+        const m = /\s·\s(\d+) session\(s\) · (\d+) h (\d+) réelles/.exec(l.detail || "");
+        if (!m) return;
+        l.tt = l.tt || { sessions: +m[1], reel: round2(+m[2] + +m[3] / 60) };
+        l.detail = l.detail.replace(m[0], "");
+      });
+    });
     return d;
   }
   function load() {
@@ -232,7 +273,7 @@
       id: uid(), type, numero: "", statut: "brouillon", date,
       echeance: addDays(date, type === "devis" ? num(e.validiteDevis) || 30 : num(e.delaiJours) || 30),
       clientId: "", objet: "", periodeDu: "", periodeAu: "",
-      lignes: [], notes: "", conditions: e.conditions || "",
+      lignes: [], notes: "", conditions: e.conditions || "", nature: e.natureOperation || NATURES[0],
       tva: { regime: e.regime, taux: num(e.tauxTva) },
       sessions: [], refId: "", creeLe: new Date().toISOString()
     };
@@ -240,7 +281,10 @@
       doc.clientId = from.clientId; doc.objet = from.objet; doc.periodeDu = from.periodeDu; doc.periodeAu = from.periodeAu;
       doc.lignes = from.lignes.map((l) => Object.assign({}, l, { id: uid() }));
       doc.notes = from.notes; doc.tva = Object.assign({}, docRegime(from));
+      if (from.nature) doc.nature = from.nature;
+      if (type === "devis" && from.type === "devis" && from.acomptePct != null) doc.acomptePct = from.acomptePct;
     }
+    if (type === "devis" && doc.acomptePct == null) doc.acomptePct = num(e.acomptePct);
     if (!from && type === "facture") doc.lignes.push({ id: uid(), desc: "", detail: "", qte: 1, unite: "h", pu: 0 });
     if (!from && type === "devis") doc.lignes.push({ id: uid(), desc: "", detail: "", qte: 1, unite: "forfait", pu: 0 });
     store.docs.push(doc); save(true);
@@ -279,7 +323,7 @@
         <button class="btn" id="dashImport">⏱ Facturer des heures suivies</button>
       </div>
       ${!e.siret ? `<div class="notice warn" style="margin-bottom:14px">Votre SIRET n'est pas renseigné : il est obligatoire sur les factures. <a href="#/reglages">Compléter les réglages</a>.</div>` : ""}
-      ${backupOld ? `<div class="notice warn" style="margin-bottom:14px">Vos données ne sont stockées que dans ce navigateur. ${store.lastBackup ? "Dernière sauvegarde le " + frDate(store.lastBackup) + "." : "Aucune sauvegarde pour l'instant."} <a href="#/reglages">Faire une sauvegarde</a>.</div>` : ""}
+      ${backupOld && !EMBEDDED ? `<div class="notice warn" style="margin-bottom:14px">Vos données ne sont stockées que dans ce navigateur. ${store.lastBackup ? "Dernière sauvegarde le " + frDate(store.lastBackup) + "." : "Aucune sauvegarde pour l'instant."} <a href="#/reglages">Faire une sauvegarde</a>.</div>` : ""}
       <div class="kpis">
         <div class="kpi"><div class="k-lbl">Encaissé en ${y}</div><div class="k-val">${euro(encaisse)}</div><div class="k-sub">base du chiffre d'affaires micro</div></div>
         <div class="kpi"><div class="k-lbl">Facturé en ${y}</div><div class="k-val">${euro(facture)}</div><div class="k-sub">factures émises moins avoirs</div></div>
@@ -316,6 +360,43 @@
     $$("[data-open]").forEach((tr) => tr.addEventListener("click", () => go("#/doc/" + tr.dataset.open)));
   }
 
+  /* Enregistre un fichier texte : boîte « Enregistrer sous » dans DG-Dev Gestion, téléchargement sinon. */
+  function saveText(name, text, mime, filter) {
+    if (EMBEDDED) return rpc("saveFile", { name, text, filter }).then((path) => { if (path) toast("Fichier enregistré"); return path; });
+    download(name, (mime === "text/csv" ? "﻿" : "") + text, mime);
+    return Promise.resolve(name);
+  }
+
+  /* Rapport interne (jamais imprimé) : heures facturées / réelles / sessions, ligne par ligne,
+     pour les documents affichés dans la liste (filtres appliqués). Format CSV pour Excel. */
+  function exportHoursReport() {
+    const docs = filteredDocs().slice().reverse();
+    const nb = (n) => (n === "" || n == null) ? "" : String(round2(n)).replace(".", ",");
+    const cell = (v) => { v = String(v == null ? "" : v); return /[;"\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    const head = ["Type", "Numéro", "Date", "Statut", "Client", "Objet", "Désignation", "Projet", "Quantité facturée", "Unité", "Heures réelles", "Sessions", "Écart facturé - réel (h)", "Montant HT"];
+    const rows = [head];
+    let tq = 0, tr = 0, ts = 0, tm = 0;
+    docs.forEach((d) => {
+      const c = clientOf(d) || {}, sign = d.type === "avoir" ? -1 : 1;
+      d.lignes.filter((l) => l.desc || lineAmount(l)).forEach((l) => {
+        const tt = l.tt || null, isH = (l.unite || "") === "h";
+        const ecart = tt && isH ? num(l.qte) - tt.reel : "";
+        rows.push([TYPES[d.type].label, d.numero || "brouillon", frDate(d.date), status(d).label, c.nom || "", d.objet || "", l.desc, tt ? tt.projet || "" : "",
+          nb(sign * num(l.qte)), l.unite || "", tt ? nb(tt.reel) : "", tt ? tt.sessions : "", nb(ecart), nb(sign * lineAmount(l))]);
+        if (d.type !== "devis") {
+          if (isH) tq += sign * num(l.qte);
+          if (tt) { tr += sign * tt.reel; ts += tt.sessions; }
+          tm += sign * lineAmount(l);
+        }
+      });
+    });
+    if (rows.length === 1) { alert("Aucune ligne à exporter avec les filtres actuels."); return; }
+    rows.push([], ["Total factures et avoirs (hors devis)", "", "", "", "", "", "", "", nb(tq), "h", nb(tr), ts, nb(tq - tr), nb(tm)]);
+    const csv = rows.map((r) => r.map(cell).join(";")).join("\r\n");
+    saveText("rapport-heures-" + todayISO() + ".csv", csv, "text/csv", "CSV (*.csv)|*.csv")
+      .catch((e) => alert("Export impossible : " + e.message));
+  }
+
   /* =================== Liste des documents =================== */
   const docFilter = { type: "", year: "", statut: "", q: "" };
   function renderDocs() {
@@ -330,6 +411,7 @@
           <select id="fStatut"><option value="">Tous les statuts</option><option value="draft">Brouillons</option><option value="issued">Émises (à encaisser)</option><option value="late">En retard / expirés</option><option value="paid">Payées</option><option value="sent">Devis envoyés</option><option value="accepted">Devis acceptés</option></select>
           <input id="fQ" type="search" placeholder="Rechercher…">
         </div>
+        <button class="btn" id="hoursReport" title="Pour vous uniquement : heures facturées, heures réelles et sessions des documents affichés">📊 Rapport d'heures (CSV)</button>
       </div>
       <div class="panel" id="docsTable"></div>`;
     const sync = () => {
@@ -339,11 +421,12 @@
     $("#fType").value = docFilter.type; $("#fYear").value = docFilter.year; $("#fStatut").value = docFilter.statut; $("#fQ").value = docFilter.q;
     ["fType", "fYear", "fStatut"].forEach((id) => $("#" + id).addEventListener("change", sync));
     $("#fQ").addEventListener("input", sync);
+    $("#hoursReport").addEventListener("click", exportHoursReport);
     drawDocsTable();
   }
-  function drawDocsTable() {
+  function filteredDocs() {
     const f = docFilter;
-    const list = store.docs.filter((d) => {
+    return store.docs.filter((d) => {
       if (f.type && d.type !== f.type) return false;
       if (f.year && d.date.slice(0, 4) !== f.year) return false;
       if (f.statut && status(d).key !== f.statut) return false;
@@ -354,6 +437,9 @@
       }
       return true;
     }).sort((a, b) => (b.date + b.numero).localeCompare(a.date + a.numero));
+  }
+  function drawDocsTable() {
+    const list = filteredDocs();
     const el = $("#docsTable");
     if (!list.length) {
       el.innerHTML = `<div class="empty">${store.docs.length ? "Aucun document ne correspond aux filtres." : "Aucun document pour l'instant. Créez une facture ou un devis avec les boutons en haut à droite."}</div>`;
@@ -390,7 +476,12 @@
       if (isD && doc.statut === "envoye") {
         actions.push(`<button class="btn" data-act="accept">✓ Accepté</button>`, `<button class="btn btn-danger" data-act="refuse">Refusé</button>`);
       }
-      if (isD && doc.statut === "accepte") actions.push(`<button class="btn btn-primary" data-act="toInvoice">Créer la facture</button>`);
+      if (isD && doc.statut === "accepte") {
+        if (num(doc.acomptePct) > 0 && !linkedDocs(doc).some((d) => d.acompteDe === doc.id))
+          actions.push(`<button class="btn btn-primary" data-act="toDeposit">Facture d'acompte (${fmtQte(num(doc.acomptePct))} %)</button>`);
+        const hasDeposit = linkedDocs(doc).some((d) => d.acompteDe === doc.id);
+        actions.push(`<button class="btn ${hasDeposit || !(num(doc.acomptePct) > 0) ? "btn-primary" : ""}" data-act="toInvoice">${hasDeposit ? "Facture de solde" : "Créer la facture"}</button>`);
+      }
       if (isD && doc.statut !== "envoye") actions.push(`<button class="btn" data-act="reopenQuote">Remettre « envoyé »</button>`);
       if (isF) actions.push(`<button class="btn" data-act="credit">Créer un avoir</button>`);
       if (isLastNumber(doc) && doc.statut !== "payee") actions.push(`<button class="btn" data-act="unissue" title="Possible uniquement pour le dernier numéro émis">Annuler l'émission</button>`);
@@ -425,11 +516,13 @@
                   <div><label for="d_ech">${isD ? "Valable jusqu'au" : isA ? "Date de remboursement" : "Échéance"}</label><input id="d_ech" type="date" data-f="echeance" value="${esc(doc.echeance)}"></div>
                 </div>
                 <div><label for="d_objet">Objet</label><input id="d_objet" data-f="objet" value="${esc(doc.objet)}" placeholder="Ex. Refonte du site vitrine"></div>
+                ${isA ? "" : `<div><label for="d_nature">Nature de l'opération</label><select id="d_nature" data-f="nature">${natureOptions(doc.nature || store.emetteur.natureOperation)}</select></div>`}
                 <div class="row2">
                   <div><label for="d_du">Prestation du</label><input id="d_du" type="date" data-f="periodeDu" value="${esc(doc.periodeDu)}"></div>
                   <div><label for="d_au">au</label><input id="d_au" type="date" data-f="periodeAu" value="${esc(doc.periodeAu)}"></div>
                 </div>
-                ${ref ? `<div class="hint">${isA ? "Avoir sur" : "Issu du"} ${esc(docTitle(ref))} — <a href="#/doc/${ref.id}">ouvrir</a></div>` : ""}
+                ${ref ? `<div class="hint">${isA ? "Avoir sur" : doc.acompteDe ? "Acompte sur le" : "Issu du"} ${esc(docTitle(ref))} — <a href="#/doc/${ref.id}">ouvrir</a></div>` : ""}
+                ${isD && linkedDocs(doc).length ? `<div class="hint">Factures liées : ${linkedDocs(doc).map((d) => `<a href="#/doc/${d.id}">${esc(docTitle(d))}</a>${d.acompteDe ? " (acompte)" : ""}`).join(", ")}</div>` : ""}
                 ${!locked ? `<div class="hint">Le numéro est attribué à l'émission, dans l'ordre chronologique (${esc(nextNumber(doc.type, doc.date))}).</div>` : ""}
               </div>
             </div>
@@ -465,6 +558,7 @@
                   <div ${reg.regime === "tva" ? "" : "hidden"}><label for="d_taux">Taux (%)</label><input id="d_taux" type="number" step="0.1" min="0" data-f="tva.taux" value="${esc(reg.taux)}"></div>
                 </div>
                 ${!isD ? `<div><label for="d_cond">Conditions de règlement</label><textarea id="d_cond" data-f="conditions">${esc(doc.conditions)}</textarea></div>` : ""}
+                ${isD ? `<div><label for="d_acompte">Acompte à la signature (%)</label><input id="d_acompte" type="number" step="5" min="0" max="100" data-f="acomptePct" value="${esc(doc.acomptePct == null ? "" : doc.acomptePct)}"><div class="hint">0 = pas d'acompte. Une fois le devis accepté, un bouton crée la facture d'acompte, puis la facture de solde qui la déduit.</div></div>` : ""}
                 <div><label for="d_notes">Note visible sur le document (optionnel)</label><textarea id="d_notes" data-f="notes">${esc(doc.notes)}</textarea></div>
               </div>
             </div>
@@ -501,14 +595,13 @@
   }
 
   function lineHTML(l, i) {
-    const units = ["h", "jour", "forfait", "mois", "unité", "page", ""];
     return `<div class="line" data-i="${i}">
       <textarea class="l-desc" rows="1" data-l="desc" placeholder="Désignation : développement, maintenance…">${esc(l.desc)}</textarea>
       <textarea class="l-detail" rows="1" data-l="detail" placeholder="Détail (optionnel)">${esc(l.detail)}</textarea>
       <div class="line-row">
-        <label class="mini">Quantité<input class="num" type="number" step="0.01" data-l="qte" value="${esc(l.qte)}"></label>
-        <label class="mini" style="flex:.8">Unité<select data-l="unite">${units.map((u) => `<option value="${u}" ${u === (l.unite || "") ? "selected" : ""}>${u || "—"}</option>`).join("")}</select></label>
-        <label class="mini">Prix unit. HT €<input class="num" type="number" step="0.01" data-l="pu" value="${esc(l.pu)}"></label>
+        <label class="mini">Quantité<input class="num" type="number" step="1" data-l="qte" value="${esc(l.qte)}"></label>
+        <label class="mini" style="flex:.8">Unité<select data-l="unite">${unitOptions(l.unite)}</select></label>
+        <label class="mini">Prix unit. HT €<input class="num" type="number" step="1" data-l="pu" value="${esc(l.pu)}"></label>
         <button class="icon-btn" type="button" data-act="removeLine" data-i="${i}" title="Supprimer cette ligne">×</button>
       </div>
     </div>`;
@@ -529,7 +622,7 @@
 
   function clientSummary(c) {
     if (!c) return "";
-    return [c.type === "part" ? "Particulier" : "Professionnel", (c.adresse || "").split("\n")[0], c.siren ? "SIREN/SIRET " + c.siren : ""].filter(Boolean).join(" · ");
+    return [clientTypeLabel(c.type), (c.adresse || "").split("\n")[0], c.siren ? "SIREN/SIRET " + c.siren : ""].filter(Boolean).join(" · ");
   }
 
   function isLastNumber(doc) {
@@ -565,8 +658,25 @@
       case "accept": doc.statut = "accepte"; save(true); renderEditor(doc); break;
       case "refuse": doc.statut = "refuse"; save(true); renderEditor(doc); break;
       case "reopenQuote": doc.statut = "envoye"; save(true); renderEditor(doc); break;
+      case "toDeposit": {
+        const pct = num(doc.acomptePct), ht = Math.abs(totals(doc).ht);
+        const f = newDoc("facture", doc);
+        f.refId = doc.id; f.acompteDe = doc.id; f.objet = "Acompte — " + (doc.objet || "devis " + doc.numero);
+        f.lignes = [{ id: uid(), desc: "Acompte de " + fmtQte(pct) + " % sur le devis n° " + doc.numero + " du " + frDate(doc.date),
+          detail: doc.objet || "", qte: 1, unite: "forfait", pu: round2(ht * pct / 100) }];
+        f.echeance = f.date;
+        save(true); go("#/doc/" + f.id); toast("Facture d'acompte créée à partir du devis " + doc.numero); break;
+      }
       case "toInvoice": {
-        const f = newDoc("facture", doc); f.refId = doc.id; f.objet = doc.objet; save(true); go("#/doc/" + f.id); toast("Facture créée à partir du devis " + doc.numero); break;
+        const deposits = linkedDocs(doc).filter((d) => d.acompteDe === doc.id);
+        const drafts = deposits.filter((d) => d.statut === "brouillon");
+        if (drafts.length && !confirm("La facture d'acompte est encore en brouillon : elle ne sera pas déduite.\nCréer la facture quand même ?")) break;
+        const f = newDoc("facture", doc); f.refId = doc.id; f.objet = doc.objet;
+        deposits.filter((d) => d.statut !== "brouillon").forEach((d) => {
+          f.lignes.push({ id: uid(), desc: "Acompte versé — facture n° " + d.numero + " du " + frDate(d.date), detail: "", qte: 1, unite: "", pu: -Math.abs(totals(d).ht) });
+        });
+        save(true); go("#/doc/" + f.id);
+        toast((deposits.length ? "Facture de solde" : "Facture") + " créée à partir du devis " + doc.numero); break;
       }
       case "credit": {
         const a = newDoc("avoir", doc); a.refId = doc.id; a.objet = "Avoir sur la facture " + doc.numero + (doc.objet ? " — " + doc.objet : "");
@@ -603,6 +713,20 @@
     doc.emisLe = new Date().toISOString();
     doc.lignes = doc.lignes.filter((l) => l.desc.trim() || lineAmount(l) !== 0);
     save(true); renderEditor(doc); toast(TYPES[doc.type].label + " " + numero + " enregistré(e)");
+    archivePdf(doc);
+  }
+
+  /* Factures (acompte, solde…) créées à partir d'un devis. */
+  function linkedDocs(devis) { return store.docs.filter((d) => d.type === "facture" && d.refId === devis.id); }
+
+  /* Mode intégré : copie PDF de chaque document émis dans Documents\DG-Dev Gestion\Archives\AAAA. */
+  function archivePdf(doc) {
+    if (!EMBEDDED) return;
+    setTimeout(() => {
+      rpc("archivePdf", { title: printTitle(doc), year: (doc.date || "").slice(0, 4) })
+        .then(() => toast("Copie PDF archivée"))
+        .catch((e) => toast("⚠ Archive PDF impossible : " + e.message, 5000));
+    }, 400);
   }
 
   /* ---------- Règlement ---------- */
@@ -677,6 +801,7 @@
     const mentions = [];
     if (franchise) mentions.push("TVA non applicable, art. 293 B du CGI.");
     if (isA && ref) mentions.push("Avoir relatif à la facture n° " + (ref.numero || "—") + " du " + frDate(ref.date) + ".");
+    if (isF && doc.acompteDe && ref) mentions.push("Facture d'acompte relative au devis n° " + (ref.numero || "—") + " du " + frDate(ref.date) + ".");
     if (isF) {
       mentions.push("Pas d'escompte pour paiement anticipé.");
       if (c.type !== "part") mentions.push("En cas de retard de paiement : pénalités au taux de 3 fois le taux d'intérêt légal, et indemnité forfaitaire pour frais de recouvrement de 40 € (art. L441-10 et D441-5 du Code de commerce).");
@@ -709,7 +834,7 @@
         <div class="adr">${esc([c.siren ? "SIREN/SIRET : " + c.siren : "", c.tva ? "TVA intracom. : " + c.tva : ""].filter(Boolean).join("\n"))}</div>
       </div></div>
       ${doc.objet ? `<div class="fac-objet"><b>Objet :</b> ${esc(doc.objet)}</div>` : ""}
-      <div class="fac-objet" style="margin-top:-6px; font-size:11px; color:#6b7188">Nature de l'opération : prestation de services</div>
+      ${isA ? "" : `<div class="fac-objet" style="margin-top:-6px; font-size:11px; color:#6b7188">Nature de l'opération : ${esc(natureText(doc.nature || e.natureOperation || NATURES[0]))}</div>`}
       <table class="fac-lignes">
         <thead><tr><th>Désignation</th><th class="r">Qté</th><th class="r">Prix unit.${franchise ? "" : " HT"}</th><th class="r">Montant${franchise ? "" : " HT"}</th></tr></thead>
         <tbody>${rows}</tbody>
@@ -721,7 +846,8 @@
         ${bank ? `<div class="fac-block"><div class="lbl">Coordonnées bancaires</div><div class="txt">${esc(bank)}</div></div>` : ""}
       </div>` : ""}
       ${doc.statut === "payee" && doc.paiement ? `<div class="fac-paid">${isA ? "REMBOURSÉ" : "PAYÉE"} LE ${frDate(doc.paiement.date)} — ${esc((doc.paiement.mode || "").toUpperCase())}</div>` : ""}
-      ${isD ? `<div class="fac-signature"><div class="box"><b>Bon pour accord</b><br>Date, signature et mention manuscrite « Devis reçu avant l'exécution des travaux, bon pour accord ».</div></div>` : ""}
+      ${isD && num(doc.acomptePct) > 0 ? `<div class="fac-block" style="margin-top:18px"><div class="lbl">Conditions</div><div class="txt">Acompte de ${fmtQte(num(doc.acomptePct))} % à la signature, soit ${euro(round2(t.ttc * num(doc.acomptePct) / 100))}${franchise ? "" : " TTC"}. Solde à la livraison.</div></div>` : ""}
+      ${isD ? `<div class="fac-signature"><div class="box"><b>Bon pour accord</b><br>Date, signature et mention manuscrite « Bon pour accord ».</div></div>` : ""}
       <div class="fac-mentions">${esc(mentions.join("\n"))}</div>
     </div>`;
   }
@@ -753,7 +879,7 @@
     return `
       <div><label for="c_nom">Nom / raison sociale</label><input id="c_nom" value="${esc(c.nom)}" placeholder="Société, association ou nom du particulier"></div>
       <div class="row2">
-        <div><label for="c_type">Type</label><select id="c_type"><option value="pro" ${c.type !== "part" ? "selected" : ""}>Professionnel</option><option value="part" ${c.type === "part" ? "selected" : ""}>Particulier</option></select></div>
+        <div><label for="c_type">Type</label><select id="c_type">${CLIENT_TYPES.map(([v, lbl]) => `<option value="${v}" ${(c.type || "pro") === v ? "selected" : ""}>${lbl}</option>`).join("")}</select></div>
         <div><label for="c_contact">À l'attention de</label><input id="c_contact" value="${esc(c.contact)}" placeholder="Nom du contact"></div>
       </div>
       <div><label for="c_adresse">Adresse</label><textarea id="c_adresse" placeholder="Rue&#10;Code postal Ville">${esc(c.adresse)}</textarea></div>
@@ -828,11 +954,10 @@
         <tbody id="pBody">${store.prestations.map((p) => `<tr data-p="${p.id}">
           <td><input data-k="libelle" value="${esc(p.libelle)}"></td>
           <td><input data-k="detail" value="${esc(p.detail)}"></td>
-          <td><input data-k="unite" value="${esc(p.unite)}" list="units"></td>
-          <td><input data-k="pu" class="num" type="number" step="0.01" value="${esc(p.pu)}"></td>
+          <td><select data-k="unite">${unitOptions(p.unite)}</select></td>
+          <td><input data-k="pu" class="num" type="number" step="1" value="${esc(p.pu)}"></td>
           <td><button class="icon-btn" data-del="${p.id}" title="Supprimer">×</button></td></tr>`).join("") || `<tr><td colspan="5" class="empty">Catalogue vide.</td></tr>`}</tbody>
-      </table></div>
-      <datalist id="units"><option>h</option><option>jour</option><option>forfait</option><option>mois</option><option>unité</option><option>page</option></datalist>`;
+      </table></div>`;
     $("#pAdd").addEventListener("click", () => { store.prestations.push({ id: uid(), libelle: "Nouvelle prestation", detail: "", unite: "forfait", pu: 0 }); save(true); renderPrestations(); });
     $("#pBody").addEventListener("input", (ev) => {
       const tr = ev.target.closest("[data-p]"); const p = store.prestations.find((x) => x.id === tr.dataset.p);
@@ -871,6 +996,11 @@
               ${f("tauxTva", "Taux de TVA (%)", e.tauxTva, { type: "number" })}
             </div>
             <div class="row2">${f("delaiJours", "Délai de paiement (jours)", e.delaiJours, { type: "number" })}${f("validiteDevis", "Validité des devis (jours)", e.validiteDevis, { type: "number" })}</div>
+            <div class="row2">
+              <div><label for="s_natureOperation">Nature de l'opération (par défaut)</label><select id="s_natureOperation" data-s="natureOperation">${natureOptions(e.natureOperation)}</select><div class="hint">Mention imprimée sous l'objet. Modifiable document par document.</div></div>
+              ${f("acomptePct", "Acompte à la signature du devis (%)", e.acomptePct, { type: "number", hint: "0 = pas d'acompte. Modifiable devis par devis." })}
+            </div>
+            ${f("naturesPerso", "Natures de l'opération personnalisées", e.naturesPerso || "", { area: true, ph: "Une par ligne, ex. :\nPrestation de services — développement web", hint: "S'ajoutent aux 3 choix légaux (prestation de services, livraison de biens, mixte) dans les listes déroulantes." })}
             ${f("conditions", "Conditions de règlement", e.conditions, { area: true })}
             ${f("mentions", "Mentions supplémentaires (bas de page)", e.mentions, { area: true, hint: "Les mentions légales (TVA, pénalités, indemnité de 40 €, EI, SIRET) sont ajoutées automatiquement." })}
           </div></div>
@@ -882,11 +1012,21 @@
             <div class="hint">${EMBEDDED ? "Reprendre les coordonnées saisies dans les anciens réglages de facturation (version 1.0)." : "Reprendre les coordonnées saisies dans les réglages de DG-Dev Gestion (fichier <code>%APPDATA%\\SuiviTemps\\suivitemps.db</code>)."}</div>
             <button class="btn" id="s_fromTT" type="button" style="align-self:flex-start">⏱ Reprendre les coordonnées</button>
           </div></div>
-          <div class="panel"><div class="panel-head">Sauvegarde</div><div class="panel-body">
-            <div class="hint">${EMBEDDED ? "Les données sont enregistrées dans la base de DG-Dev Gestion : sa sauvegarde (Réglages › Base de données) les inclut. Vous pouvez aussi les exporter seules, en JSON." : "Les données sont enregistrées dans ce navigateur uniquement. Exportez-les régulièrement (et avant de vider le cache du navigateur)."} ${store.lastBackup ? "Dernière sauvegarde : " + frDate(store.lastBackup) + "." : ""}</div>
+          <div class="panel"><div class="panel-head">Sauvegarde &amp; archives</div><div class="panel-body">
+            ${EMBEDDED ? `
+            <div class="hint">Clients, devis, factures et avoirs sont enregistrés dans la base de DG-Dev Gestion, avec le suivi du temps. Une copie de cette base est faite <b>automatiquement chaque jour</b> au démarrage (30 dernières gardées) et chaque document émis est <b>archivé en PDF</b>, dans <code>Documents\\DG-Dev Gestion</code>.</div>
+            <div class="hint" id="s_bkInfo">…</div>
             <div style="display:flex; gap:8px; flex-wrap:wrap">
-              <button class="btn btn-primary" id="s_export" type="button">⬇ Exporter une sauvegarde</button>
-              <label class="btn" style="margin:0; color:var(--ink)">⬆ Restaurer…<input type="file" id="s_import" accept=".json,application/json" hidden></label>
+              <button class="btn btn-primary" id="s_bkNow" type="button">💾 Sauvegarder maintenant</button>
+              <button class="btn" id="s_bkOpen" type="button">📂 Dossier des sauvegardes</button>
+              <button class="btn" id="s_arOpen" type="button">📂 Archives PDF</button>
+            </div>
+            <div class="hint">Pour restaurer la base entière : DG-Dev Gestion › Réglages › Restaurer, en choisissant un fichier <code>suivitemps-….db</code>. Conseil : copiez de temps en temps ce dossier sur une clé USB ou un cloud.</div>
+            <div class="hint" style="margin-top:6px">Export de la facturation seule (JSON), lisible aussi par la version navigateur :</div>` : `
+            <div class="hint">Les données sont enregistrées dans ce navigateur uniquement. Exportez-les régulièrement (et avant de vider le cache du navigateur). ${store.lastBackup ? "Dernière sauvegarde : " + frDate(store.lastBackup) + "." : ""}</div>`}
+            <div style="display:flex; gap:8px; flex-wrap:wrap">
+              <button class="btn ${EMBEDDED ? "" : "btn-primary"}" id="s_export" type="button">⬇ Exporter (JSON)</button>
+              <label class="btn" style="margin:0; color:var(--ink)">⬆ Restaurer un export…<input type="file" id="s_import" accept=".json,application/json" hidden></label>
             </div>
           </div></div>
         </div>
@@ -899,17 +1039,30 @@
       e[k] = ev.target.type === "number" ? num(ev.target.value) : ev.target.value;
       save();
     });
-    root.addEventListener("change", (ev) => { if (ev.target.dataset.s === "regime") { e.regime = ev.target.value; save(true); } });
+    root.addEventListener("change", (ev) => {
+      const k = ev.target.dataset.s;
+      if (k && ev.target.tagName === "SELECT") { e[k] = ev.target.value; save(true); }
+      if (k === "naturesPerso") { $("#s_natureOperation").innerHTML = natureOptions(e.natureOperation); save(true); }
+    });
     $("#s_logo").addEventListener("change", function () {
       const file = this.files[0]; if (!file) return;
       resizeImage(file, 480).then((url) => { e.logo = url; save(true); $("#s_logoPrev").src = url; toast("Logo mis à jour"); });
     });
     $("#s_logoReset").addEventListener("click", () => { e.logo = ""; save(true); $("#s_logoPrev").src = DEFAULT_LOGO; });
     $("#s_export").addEventListener("click", () => {
-      store.lastBackup = new Date().toISOString(); save(true);
-      download("facturation-dg-dev-" + todayISO() + ".json", JSON.stringify(store, null, 2));
-      renderSettings();
+      saveText("facturation-dg-dev-" + todayISO() + ".json", JSON.stringify(store, null, 2), "application/json", "Sauvegarde JSON (*.json)|*.json")
+        .then((path) => { if (!path) return; store.lastBackup = new Date().toISOString(); save(true); renderSettings(); })
+        .catch((err) => alert("Export impossible : " + err.message));
     });
+    if (EMBEDDED) {
+      const info = () => rpc("backupInfo").then((b) => {
+        $("#s_bkInfo").innerHTML = "Dernière sauvegarde de la base : <b>" + (b.last ? frDate(b.last.slice(0, 10)) + " à " + b.last.slice(11, 16) : "aucune") + "</b> — <code>" + esc(b.backupDir) + "</code>";
+      }).catch(() => { $("#s_bkInfo").textContent = ""; });
+      info();
+      $("#s_bkNow").addEventListener("click", () => { save(true); rpc("backupNow").then(() => { toast("Base sauvegardée"); info(); }).catch((err) => alert("Sauvegarde impossible : " + err.message)); });
+      $("#s_bkOpen").addEventListener("click", () => rpc("openFolder", { kind: "backups" }));
+      $("#s_arOpen").addEventListener("click", () => rpc("openFolder", { kind: "archives" }));
+    }
     $("#s_import").addEventListener("change", function () {
       const file = this.files[0]; if (!file) return;
       file.text().then((txt) => {
@@ -1150,10 +1303,12 @@
       const from = isoLocal(g.ss[0].start), to = isoLocal(g.ss[g.ss.length - 1].start);
       const notes = [...new Set(g.ss.map((s) => (s.note || "").trim()).filter(Boolean))].slice(0, 6);
       const detail = [
-        (from === to ? "Le " + frDate(from) : "Du " + frDate(from) + " au " + frDate(to)) + " · " + g.ss.length + " session(s) · " + fmtHours(secs / 3600) + " réelles",
+        from === to ? "Le " + frDate(from) : "Du " + frDate(from) + " au " + frDate(to),
         notes.length ? notes.join(" ; ") : ""
       ].filter(Boolean).join("\n");
-      return { desc: p.name + " — " + g.label, detail, qte: round2(hours), unite: "h", pu: num(p.hourly_rate) };
+      // tt : données internes (rapport d'heures), jamais imprimées sur le document.
+      return { desc: p.name + " — " + g.label, detail, qte: round2(hours), unite: "h", pu: num(p.hourly_rate),
+        tt: { projet: p.name, sessions: g.ss.length, reel: round2(secs / 3600) } };
     });
     const all = sessions.map((s) => isoLocal(s.start)).sort();
     return { project: p, lines, sessionIds: sessions.map((s) => s.id), from: all[0], to: all[all.length - 1] };

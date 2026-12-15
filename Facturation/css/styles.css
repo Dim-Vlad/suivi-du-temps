@@ -18,6 +18,8 @@
   --ok:#17806e;
   --radius:10px;
   --sans:"Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;
+  --scroll:#c3c8d4; --scroll-hover:#9ba2b4;
+  color-scheme:light;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
@@ -25,6 +27,8 @@
     --bg:#13141f; --panel:#1b1d2b; --field:#151724;
     --accent:#3fbfa6; --accent-dark:#2fa58e; --accent-soft:#1c3330;
     --danger:#e07070; --warn:#e0a640; --ok:#3fbfa6;
+    --scroll:#363a4e; --scroll-hover:#4a4f68;
+    color-scheme:dark;
   }
 }
 *{box-sizing:border-box}
@@ -32,6 +36,15 @@ html,body{margin:0}
 body{font-family:var(--sans); color:var(--ink); background:var(--bg); font-size:14px; line-height:1.5}
 button{font-family:inherit}
 [hidden]{display:none !important}
+
+/* ====== Ascenseurs : fins, arrondis, aux couleurs du thème ====== */
+*{scrollbar-width:thin; scrollbar-color:var(--scroll) transparent}
+::-webkit-scrollbar{width:10px; height:10px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--scroll); border-radius:10px; border:2px solid transparent; background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:var(--scroll-hover); background-clip:padding-box; border:2px solid transparent}
+::-webkit-scrollbar-corner{background:transparent}
+::-webkit-scrollbar-button{display:none}
 
 /* ====== Barre d'outils ====== */
 .toolbar{
@@ -69,10 +82,10 @@ a{color:var(--accent)}
 .btn-sm{padding:5px 10px; font-size:12px}
 
 /* ====== Mise en page ====== */
-.page{padding:22px max(16px,env(safe-area-inset-left)) 60px max(16px,env(safe-area-inset-right)); max-width:1400px; margin:0 auto}
+.page{padding:22px max(16px,env(safe-area-inset-left)) 60px max(16px,env(safe-area-inset-right)); max-width:1680px; margin:0 auto}
 .page-head{display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:16px}
 .page-head h2{margin:0; font-size:20px}
-.wrap{display:grid; grid-template-columns:minmax(320px,390px) 1fr; gap:22px; align-items:start}
+.wrap{display:grid; grid-template-columns:minmax(340px,440px) 1fr; gap:22px; align-items:start}
 @media (max-width:900px){ .wrap{grid-template-columns:1fr} }
 
 /* ====== Panneaux ====== */

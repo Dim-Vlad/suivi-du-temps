@@ -42,6 +42,9 @@ public partial class MainWindow : Window
             ThemeManager.Apply(ThemeManager.Theme.Light);
 
         _repo.CloseDanglingSessions(); // referme les sessions laissées ouvertes (crash / fermeture)
+
+        // Copie quotidienne de la base (temps + facturation) dans Documents\DG-Dev Gestion\Sauvegardes.
+        _ = Task.Run(() => BackupService.DailyBackup(_repo));
         ProjectsList.ItemsSource = _projects;
 
         _auto.StatusChanged += OnAutoStatus;
