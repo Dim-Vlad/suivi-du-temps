@@ -1,4 +1,4 @@
-# Publie « Suivi du temps » en un seul .exe autonome (sans .NET installé sur la machine cible).
+# Publie « DG-Dev Gestion » en un seul .exe autonome (sans .NET installé sur la machine cible).
 #
 #   Utilisation :  .\publish.ps1
 #

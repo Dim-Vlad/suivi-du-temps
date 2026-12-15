@@ -106,6 +106,12 @@ public class Repository
                     key   TEXT PRIMARY KEY,
                     value TEXT
                 );
+                -- Données de l'outil de facturation (clients, devis, factures, avoirs), en JSON.
+                CREATE TABLE IF NOT EXISTS billing_store (
+                    id          INTEGER PRIMARY KEY CHECK (id = 1),
+                    json        TEXT NOT NULL,
+                    updated_utc TEXT NOT NULL
+                );
                 """;
             cmd.ExecuteNonQuery();
         }
@@ -125,6 +131,8 @@ public class Repository
         EnsureColumn(c, "projects", "quote_ref", "TEXT NULL");
         EnsureColumn(c, "sessions", "task_id", "INTEGER NULL");
         EnsureColumn(c, "sessions", "invoice_id", "INTEGER NULL");
+        // Numéro (ou « brouillon ») du document de facturation qui reprend la session.
+        EnsureColumn(c, "sessions", "billing_doc", "TEXT NULL");
         EnsureColumn(c, "invoices", "status", "TEXT NOT NULL DEFAULT 'issued'");
         EnsureColumn(c, "invoices", "paid_utc", "TEXT NULL");
         // Copie du PDF généré, stockée en base pour pouvoir le rouvrir même si le
@@ -422,9 +430,9 @@ public class Repository
         if (projectId is not null) { where.Add("project_id=$p"); cmd.Parameters.AddWithValue("$p", projectId); }
         if (fromUtc is not null) { where.Add("start_utc>=$from"); cmd.Parameters.AddWithValue("$from", Iso(fromUtc.Value)); }
         if (toUtc is not null) { where.Add("start_utc<$to"); cmd.Parameters.AddWithValue("$to", Iso(toUtc.Value)); }
-        if (uninvoicedOnly) where.Add("invoice_id IS NULL");
+        if (uninvoicedOnly) where.Add("billing_doc IS NULL");
 
-        cmd.CommandText = "SELECT id, project_id, task_id, start_utc, end_utc, source, note, invoice_id FROM sessions"
+        cmd.CommandText = "SELECT id, project_id, task_id, start_utc, end_utc, source, note, billing_doc FROM sessions"
             + (where.Count > 0 ? " WHERE " + string.Join(" AND ", where) : "")
             + " ORDER BY start_utc DESC";
 
@@ -440,7 +448,7 @@ public class Repository
                 EndUtc = r.IsDBNull(4) ? null : ParseUtc(r.GetString(4)),
                 Source = (SessionSource)r.GetInt32(5),
                 Note = r.IsDBNull(6) ? null : r.GetString(6),
-                InvoiceId = r.IsDBNull(7) ? null : r.GetInt32(7)
+                BillingDoc = r.IsDBNull(7) ? null : r.GetString(7)
             });
         }
         return list;
@@ -455,337 +463,75 @@ public class Repository
         cmd.ExecuteNonQuery();
     }
 
-    // ---------- Factures ----------
+    // ---------- Facturation (outil intégré) ----------
 
-    /// <summary>Prochain numéro de facture pour l'année courante, ex. « 2026-001 ».</summary>
-    public string NextInvoiceNumber()
-    {
-        var year = DateTime.Now.Year;
-        using var c = Open();
-        using var cmd = c.CreateCommand();
-        // Tri par longueur PUIS alphabétique : suffixe zéro-complété sur ≥ 3 chiffres,
-        // donc « 2026-1000 » l'emporte sur « 2026-999 » (garde-fou au-delà de 999/an).
-        cmd.CommandText = "SELECT number FROM invoices WHERE number LIKE $pfx ORDER BY length(number) DESC, number DESC LIMIT 1";
-        cmd.Parameters.AddWithValue("$pfx", year + "-%");
-        var last = cmd.ExecuteScalar() as string;
-
-        int next = 1;
-        if (last is not null)
-        {
-            var dash = last.LastIndexOf('-');
-            if (dash >= 0 && int.TryParse(last[(dash + 1)..], out var n)) next = n + 1;
-        }
-        return $"{year}-{next:000}";
-    }
-
-    /// <summary>
-    /// Date de début de la première session du projet (UTC), ou null si le projet
-    /// n'a encore aucune session. Sert de « date de création » pour la période de réalisation.
-    /// </summary>
-    public DateTime? GetProjectFirstSessionStartUtc(int projectId)
+    /// <summary>Données de l'outil de facturation (JSON), ou null si jamais enregistrées.</summary>
+    public string? GetBillingStore()
     {
         using var c = Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT MIN(start_utc) FROM sessions WHERE project_id=$p";
-        cmd.Parameters.AddWithValue("$p", projectId);
-        var o = cmd.ExecuteScalar();
-        return o is string s && !string.IsNullOrEmpty(s) ? ParseUtc(s) : null;
+        cmd.CommandText = "SELECT json FROM billing_store WHERE id=1";
+        return cmd.ExecuteScalar() as string;
     }
 
     /// <summary>
-    /// Crée une facture pour la période donnée ET marque comme facturées les sessions
-    /// terminées, pas encore facturées, du projet sur cette période. Opération atomique.
+    /// Enregistre les données de facturation et, dans la même transaction, marque les
+    /// sessions reprises dans une facture (colonne billing_doc). Les autres sont libérées.
     /// </summary>
-    public Invoice CreateInvoiceAndMark(int projectId, string? periodLabel,
-        DateTime? fromUtc, DateTime? toUtc, decimal total, string? pdfPath, bool draft = false)
+    public void SaveBillingStore(string json, IReadOnlyDictionary<int, string> billedSessions)
     {
         using var c = Open();
         using var tx = c.BeginTransaction();
-
-        // Un brouillon ne consomme PAS de numéro séquentiel (pas de trou dans la
-        // numérotation si on l'annule) : le numéro est attribué à la finalisation.
-        var number = draft ? "" : NextInvoiceNumberTx(c, tx);
-        var status = draft ? "draft" : "issued";
-        var createdUtc = DateTime.UtcNow;
-
-        int id;
-        using (var ins = c.CreateCommand())
+        using (var cmd = c.CreateCommand())
         {
-            ins.Transaction = tx;
-            ins.CommandText = """
-                INSERT INTO invoices(project_id, number, created_utc, period_label, from_utc, to_utc, total, pdf_path, status, paid_utc)
-                VALUES ($p,$num,$c,$pl,$f,$t,$tot,$pdf,$st,NULL);
-                SELECT last_insert_rowid();
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                INSERT INTO billing_store(id, json, updated_utc) VALUES (1, $j, $u)
+                ON CONFLICT(id) DO UPDATE SET json=excluded.json, updated_utc=excluded.updated_utc;
+                UPDATE sessions SET billing_doc=NULL WHERE billing_doc IS NOT NULL;
                 """;
-            ins.Parameters.AddWithValue("$p", projectId);
-            ins.Parameters.AddWithValue("$num", number);
-            ins.Parameters.AddWithValue("$c", Iso(createdUtc));
-            ins.Parameters.AddWithValue("$pl", (object?)periodLabel ?? DBNull.Value);
-            ins.Parameters.AddWithValue("$f", fromUtc is null ? DBNull.Value : Iso(fromUtc.Value));
-            ins.Parameters.AddWithValue("$t", toUtc is null ? DBNull.Value : Iso(toUtc.Value));
-            ins.Parameters.AddWithValue("$tot", (double)total);
-            ins.Parameters.AddWithValue("$pdf", (object?)pdfPath ?? DBNull.Value);
-            ins.Parameters.AddWithValue("$st", status);
-            id = (int)(long)ins.ExecuteScalar()!;
+            cmd.Parameters.AddWithValue("$j", json);
+            cmd.Parameters.AddWithValue("$u", Iso(DateTime.UtcNow));
+            cmd.ExecuteNonQuery();
         }
-
-        using (var upd = c.CreateCommand())
+        if (billedSessions.Count > 0)
         {
+            using var upd = c.CreateCommand();
             upd.Transaction = tx;
-            var sql = "UPDATE sessions SET invoice_id=$id " +
-                      "WHERE project_id=$p AND invoice_id IS NULL AND end_utc IS NOT NULL";
-            upd.Parameters.AddWithValue("$id", id);
-            upd.Parameters.AddWithValue("$p", projectId);
-            if (fromUtc is not null) { sql += " AND start_utc>=$from"; upd.Parameters.AddWithValue("$from", Iso(fromUtc.Value)); }
-            if (toUtc is not null) { sql += " AND start_utc<$to"; upd.Parameters.AddWithValue("$to", Iso(toUtc.Value)); }
-            upd.CommandText = sql;
-            upd.ExecuteNonQuery();
+            upd.CommandText = "UPDATE sessions SET billing_doc=$d WHERE id=$id";
+            var pd = upd.Parameters.Add("$d", SqliteType.Text);
+            var pid = upd.Parameters.Add("$id", SqliteType.Integer);
+            foreach (var (id, doc) in billedSessions)
+            {
+                pd.Value = doc;
+                pid.Value = id;
+                upd.ExecuteNonQuery();
+            }
         }
-
         tx.Commit();
-        return new Invoice
-        {
-            Id = id, ProjectId = projectId, Number = number, CreatedUtc = createdUtc,
-            PeriodLabel = periodLabel, FromUtc = fromUtc, ToUtc = toUtc, Total = total, PdfPath = pdfPath,
-            Status = status
-        };
-    }
-
-    /// <summary>Stocke (ou remplace) en base la copie PDF d'une facture, pour pouvoir
-    /// la rouvrir même si le fichier d'origine est déplacé ou supprimé.</summary>
-    public void SaveInvoicePdf(int invoiceId, byte[] pdfBytes)
-    {
-        using var c = Open();
-        using var cmd = c.CreateCommand();
-        cmd.CommandText = "UPDATE invoices SET pdf_blob=$blob WHERE id=$id";
-        cmd.Parameters.AddWithValue("$blob", pdfBytes);
-        cmd.Parameters.AddWithValue("$id", invoiceId);
-        cmd.ExecuteNonQuery();
-    }
-
-    /// <summary>Renvoie la copie PDF stockée en base pour cette facture, ou null si aucune.</summary>
-    public byte[]? GetInvoicePdf(int invoiceId)
-    {
-        using var c = Open();
-        using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT pdf_blob FROM invoices WHERE id=$id";
-        cmd.Parameters.AddWithValue("$id", invoiceId);
-        var val = cmd.ExecuteScalar();
-        return val is byte[] b && b.Length > 0 ? b : null;
     }
 
     /// <summary>
-    /// Finalise un brouillon : lui attribue un numéro séquentiel (s'il n'en a pas),
-    /// enregistre le chemin du PDF et son nouveau total, et passe le statut à « émise ».
-    /// Renvoie la facture mise à jour. Opération atomique.
+    /// Contenu brut d'une table (projets, tâches, sessions, réglages) pour l'outil de
+    /// facturation. Le nom de table vient toujours du code, jamais de l'interface.
     /// </summary>
-    public Invoice FinalizeInvoice(int invoiceId, decimal total, string? pdfPath)
+    public List<Dictionary<string, object?>> ReadTable(string table)
     {
-        using var c = Open();
-        using var tx = c.BeginTransaction();
-
-        string number;
-        using (var cur = c.CreateCommand())
-        {
-            cur.Transaction = tx;
-            cur.CommandText = "SELECT number FROM invoices WHERE id=$id";
-            cur.Parameters.AddWithValue("$id", invoiceId);
-            number = cur.ExecuteScalar() as string ?? "";
-        }
-        if (string.IsNullOrWhiteSpace(number)) number = NextInvoiceNumberTx(c, tx);
-
-        using (var upd = c.CreateCommand())
-        {
-            upd.Transaction = tx;
-            upd.CommandText =
-                "UPDATE invoices SET number=$num, total=$tot, pdf_path=$pdf, status='issued' WHERE id=$id";
-            upd.Parameters.AddWithValue("$num", number);
-            upd.Parameters.AddWithValue("$tot", (double)total);
-            upd.Parameters.AddWithValue("$pdf", (object?)pdfPath ?? DBNull.Value);
-            upd.Parameters.AddWithValue("$id", invoiceId);
-            upd.ExecuteNonQuery();
-        }
-        tx.Commit();
-
-        return GetInvoice(invoiceId)!;
-    }
-
-    /// <summary>Une facture par id (ou null).</summary>
-    public Invoice? GetInvoice(int invoiceId)
-    {
+        if (table is not ("projects" or "tasks" or "sessions" or "settings"))
+            throw new ArgumentException("Table non autorisée : " + table);
+        var list = new List<Dictionary<string, object?>>();
         using var c = Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText =
-            "SELECT id, project_id, number, created_utc, period_label, from_utc, to_utc, total, pdf_path, status, paid_utc " +
-            "FROM invoices WHERE id=$id";
-        cmd.Parameters.AddWithValue("$id", invoiceId);
-        using var r = cmd.ExecuteReader();
-        return r.Read() ? ReadInvoice(r) : null;
-    }
-
-    /// <summary>Marque une facture payée (avec la date) ou la repasse à « émise ».</summary>
-    public void SetInvoicePaid(int invoiceId, bool paid)
-    {
-        using var c = Open();
-        using var cmd = c.CreateCommand();
-        cmd.CommandText = paid
-            ? "UPDATE invoices SET status='paid', paid_utc=$d WHERE id=$id"
-            : "UPDATE invoices SET status='issued', paid_utc=NULL WHERE id=$id";
-        if (paid) cmd.Parameters.AddWithValue("$d", Iso(DateTime.UtcNow));
-        cmd.Parameters.AddWithValue("$id", invoiceId);
-        cmd.ExecuteNonQuery();
-    }
-
-    // Variante transactionnelle de NextInvoiceNumber (lit dans la même connexion/transaction).
-    private static string NextInvoiceNumberTx(SqliteConnection c, SqliteTransaction tx)
-    {
-        var year = DateTime.Now.Year;
-        using var cmd = c.CreateCommand();
-        cmd.Transaction = tx;
-        // Tri par longueur PUIS alphabétique : suffixe zéro-complété sur ≥ 3 chiffres,
-        // donc « 2026-1000 » l'emporte sur « 2026-999 » (garde-fou au-delà de 999/an).
-        cmd.CommandText = "SELECT number FROM invoices WHERE number LIKE $pfx ORDER BY length(number) DESC, number DESC LIMIT 1";
-        cmd.Parameters.AddWithValue("$pfx", year + "-%");
-        var last = cmd.ExecuteScalar() as string;
-
-        int next = 1;
-        if (last is not null)
-        {
-            var dash = last.LastIndexOf('-');
-            if (dash >= 0 && int.TryParse(last[(dash + 1)..], out var n)) next = n + 1;
-        }
-        return $"{year}-{next:000}";
-    }
-
-    /// <summary>Factures émises, éventuellement filtrées par projet (plus récentes d'abord).</summary>
-    public List<Invoice> GetInvoices(int? projectId = null)
-    {
-        var list = new List<Invoice>();
-        using var c = Open();
-        using var cmd = c.CreateCommand();
-        cmd.CommandText =
-            "SELECT id, project_id, number, created_utc, period_label, from_utc, to_utc, total, pdf_path, status, paid_utc FROM invoices"
-            + (projectId is not null ? " WHERE project_id=$p" : "")
-            + " ORDER BY created_utc DESC, id DESC";
-        if (projectId is not null) cmd.Parameters.AddWithValue("$p", projectId);
-
-        using var r = cmd.ExecuteReader();
-        while (r.Read()) list.Add(ReadInvoice(r));
-        return list;
-    }
-
-    // Lecture d'une ligne de facture (colonnes dans l'ordre : id..paid_utc).
-    private static Invoice ReadInvoice(SqliteDataReader r) => new()
-    {
-        Id = r.GetInt32(0),
-        ProjectId = r.GetInt32(1),
-        Number = r.GetString(2),
-        CreatedUtc = ParseUtc(r.GetString(3)),
-        PeriodLabel = r.IsDBNull(4) ? null : r.GetString(4),
-        FromUtc = r.IsDBNull(5) ? null : ParseUtc(r.GetString(5)),
-        ToUtc = r.IsDBNull(6) ? null : ParseUtc(r.GetString(6)),
-        Total = (decimal)r.GetDouble(7),
-        PdfPath = r.IsDBNull(8) ? null : r.GetString(8),
-        Status = r.IsDBNull(9) ? "issued" : r.GetString(9),
-        PaidUtc = r.IsDBNull(10) ? null : ParseUtc(r.GetString(10))
-    };
-
-    /// <summary>
-    /// Annule une facture : re-libère ses sessions (invoice_id = NULL) puis supprime
-    /// l'enregistrement. Le temps redevient facturable. Opération atomique.
-    /// </summary>
-    public void CancelInvoice(int invoiceId)
-    {
-        using var c = Open();
-        using var tx = c.BeginTransaction();
-        using (var free = c.CreateCommand())
-        {
-            free.Transaction = tx;
-            free.CommandText = "UPDATE sessions SET invoice_id=NULL WHERE invoice_id=$id";
-            free.Parameters.AddWithValue("$id", invoiceId);
-            free.ExecuteNonQuery();
-        }
-        using (var del = c.CreateCommand())
-        {
-            del.Transaction = tx;
-            del.CommandText = "DELETE FROM invoice_lines WHERE invoice_id=$id; DELETE FROM invoices WHERE id=$id;";
-            del.Parameters.AddWithValue("$id", invoiceId);
-            del.ExecuteNonQuery();
-        }
-        tx.Commit();
-    }
-
-    /// <summary>Remplace les lignes enregistrées d'une facture. Opération atomique.</summary>
-    public void ReplaceInvoiceLines(int invoiceId, IReadOnlyList<InvoiceLine> lines)
-    {
-        using var c = Open();
-        using var tx = c.BeginTransaction();
-        using (var del = c.CreateCommand())
-        {
-            del.Transaction = tx;
-            del.CommandText = "DELETE FROM invoice_lines WHERE invoice_id=$id";
-            del.Parameters.AddWithValue("$id", invoiceId);
-            del.ExecuteNonQuery();
-        }
-        int sort = 0;
-        foreach (var l in lines)
-        {
-            using var ins = c.CreateCommand();
-            ins.Transaction = tx;
-            ins.CommandText = """
-                INSERT INTO invoice_lines(invoice_id, description, sub_description, real_hours, billed_hours, rate, vat_rate, sort)
-                VALUES ($i,$d,$sd,$rh,$bh,$r,$vr,$s);
-                """;
-            ins.Parameters.AddWithValue("$i", invoiceId);
-            ins.Parameters.AddWithValue("$d", l.Description);
-            ins.Parameters.AddWithValue("$sd", (object?)l.SubDescription ?? System.DBNull.Value);
-            ins.Parameters.AddWithValue("$rh", l.RealHours);
-            ins.Parameters.AddWithValue("$bh", l.BilledHours);
-            ins.Parameters.AddWithValue("$r", (double)l.Rate);
-            ins.Parameters.AddWithValue("$vr", (double)l.VatRate);
-            ins.Parameters.AddWithValue("$s", sort++);
-            ins.ExecuteNonQuery();
-        }
-        tx.Commit();
-    }
-
-    /// <summary>Lignes enregistrées d'une facture (dans l'ordre d'origine).</summary>
-    public List<InvoiceLine> GetInvoiceLines(int invoiceId)
-    {
-        var list = new List<InvoiceLine>();
-        using var c = Open();
-        using var cmd = c.CreateCommand();
-        cmd.CommandText =
-            "SELECT id, invoice_id, description, real_hours, billed_hours, rate, sort, sub_description, vat_rate " +
-            "FROM invoice_lines WHERE invoice_id=$id ORDER BY sort, id";
-        cmd.Parameters.AddWithValue("$id", invoiceId);
+        cmd.CommandText = $"SELECT * FROM {table}";
         using var r = cmd.ExecuteReader();
         while (r.Read())
         {
-            list.Add(new InvoiceLine
-            {
-                Id = r.GetInt32(0),
-                InvoiceId = r.GetInt32(1),
-                Description = r.GetString(2),
-                RealHours = r.GetDouble(3),
-                BilledHours = r.GetDouble(4),
-                Rate = (decimal)r.GetDouble(5),
-                Sort = r.GetInt32(6),
-                SubDescription = r.IsDBNull(7) ? null : r.GetString(7),
-                VatRate = (decimal)r.GetDouble(8)
-            });
+            var row = new Dictionary<string, object?>(r.FieldCount);
+            for (int i = 0; i < r.FieldCount; i++)
+                row[r.GetName(i)] = r.IsDBNull(i) ? null : r.GetValue(i) is byte[] ? null : r.GetValue(i);
+            list.Add(row);
         }
         return list;
-    }
-
-    /// <summary>Repasse une facture en brouillon (annule la finalisation du PDF).</summary>
-    public void RevertInvoiceToDraft(int invoiceId)
-    {
-        using var c = Open();
-        using var cmd = c.CreateCommand();
-        cmd.CommandText = "UPDATE invoices SET status='draft', number='', pdf_path=NULL WHERE id=$id";
-        cmd.Parameters.AddWithValue("$id", invoiceId);
-        cmd.ExecuteNonQuery();
     }
 
     // ---------- Réglages (clé/valeur) ----------

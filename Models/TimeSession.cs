@@ -20,8 +20,9 @@ public class TimeSession
     public SessionSource Source { get; set; }
     public string? Note { get; set; }
 
-    /// <summary>Id de la facture qui a déjà facturé cette session (null = non facturée).</summary>
-    public int? InvoiceId { get; set; }
+    /// <summary>Document de facturation qui reprend cette session (n° de facture, ou
+    /// « brouillon »). Null = pas encore facturée.</summary>
+    public string? BillingDoc { get; set; }
 
     public bool IsRunning => EndUtc is null;
 

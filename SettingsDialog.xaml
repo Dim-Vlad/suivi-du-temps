@@ -1,7 +1,7 @@
 <Window x:Class="TimeTracker.SettingsDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Réglages" Width="900" MinWidth="820" SizeToContent="Height" MinHeight="420"
+        Title="Réglages" Width="440" SizeToContent="Height" MinHeight="420"
         Icon="app.ico"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
@@ -30,17 +30,9 @@
                        VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
         </DockPanel>
 
-        <!-- Contenu : deux colonnes (défilable si plus haut que l'écran) -->
+        <!-- Contenu (défilable si plus haut que l'écran) -->
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
-        <Grid>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="340"/>
-                <ColumnDefinition Width="28"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-
-            <!-- Colonne gauche : général + base de données -->
-            <StackPanel Grid.Column="0">
+            <StackPanel>
                 <Border Style="{StaticResource SectionCard}" Margin="0,0,0,16">
                     <StackPanel>
                         <TextBlock Text="Général" FontWeight="SemiBold" Foreground="{DynamicResource Text}" Margin="0,0,0,12"/>
@@ -60,52 +52,6 @@
                                    Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap"/>
                     </StackPanel>
                 </Border>
-
-                <Border Style="{StaticResource SectionCard}" Margin="0,0,0,16">
-                    <StackPanel>
-                        <TextBlock Text="Logo de la facture" FontWeight="SemiBold" Foreground="{DynamicResource Text}" Margin="0,0,0,12"/>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="12"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Width="120" Height="64" Background="{DynamicResource Bg}"
-                                    BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="6">
-                                <Grid>
-                                    <TextBlock x:Name="LogoPlaceholder" Text="Aucun logo" Style="{StaticResource Muted}" FontSize="11"
-                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                    <Image x:Name="LogoPreview" Margin="6" Stretch="Uniform" Visibility="Collapsed"/>
-                                </Grid>
-                            </Border>
-                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                <Button Content="Choisir une image…" Click="ChooseLogo_Click" HorizontalAlignment="Stretch"/>
-                                <Button x:Name="RemoveLogoBtn" Content="Retirer le logo" Click="RemoveLogo_Click"
-                                        HorizontalAlignment="Stretch" Margin="0,8,0,0"/>
-                            </StackPanel>
-                        </Grid>
-                        <TextBlock Text="PNG ou JPG. Recommandé : image avec fond transparent ou blanc."
-                                   Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,10,0,0"/>
-                    </StackPanel>
-                </Border>
-
-                <Border Style="{StaticResource SectionCard}" Margin="0,0,0,16">
-                    <StackPanel>
-                        <TextBlock Text="Mentions légales (facture)" FontWeight="SemiBold" Foreground="{DynamicResource Text}" Margin="0,0,0,12"/>
-
-                        <TextBlock Text="RCS + ville (optionnel)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
-                        <TextBox x:Name="CompanyRcsBox" Margin="0,0,0,4" TextChanged="Emitter_PreviewChanged"/>
-                        <TextBlock Text="Ex. : RCS Lyon 123 456 789 (obligatoire pour les sociétés commerciales)."
-                                   Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,12"/>
-
-                        <TextBlock Text="Assurance responsabilité civile pro (optionnel)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
-                        <TextBox x:Name="CompanyInsuranceBox" Margin="0,0,0,4" AcceptsReturn="True" TextWrapping="Wrap"
-                                 MinHeight="48" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"/>
-                        <TextBlock Text="Ex. : « Assurance RC Pro : AXA, contrat n° … (couverture France) ». Affichée sur la facture si renseignée."
-                                   Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap"/>
-                    </StackPanel>
-                </Border>
-
                 <Border Style="{StaticResource SectionCard}" Margin="0,0,0,16">
                     <StackPanel>
                         <TextBlock Text="Base de données" FontWeight="SemiBold" Foreground="{DynamicResource Text}" Margin="0,0,0,12"/>
@@ -133,159 +79,10 @@
                                    Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0"/>
                     </StackPanel>
                 </Border>
+
+                <TextBlock Text="Coordonnées, logo, mentions légales et TVA des factures se règlent dans 🧾 Facturation › Réglages."
+                           Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,16,0,0"/>
             </StackPanel>
-
-            <!-- Colonne droite : émetteur des factures -->
-            <Border Grid.Column="2" Style="{StaticResource SectionCard}" VerticalAlignment="Top">
-            <StackPanel>
-                <TextBlock Text="Mon entreprise (émetteur des factures)" FontWeight="SemiBold" Foreground="{DynamicResource Text}" Margin="0,0,0,12"/>
-
-                <!-- Aperçu du bloc émetteur (mis à jour en direct) -->
-                <Border Background="{DynamicResource Bg}" BorderBrush="{DynamicResource Border}" BorderThickness="1"
-                        CornerRadius="6" Padding="12" Margin="0,0,0,16">
-                    <StackPanel>
-                        <TextBlock Text="APERÇU" FontSize="8" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,5"/>
-                        <TextBlock x:Name="PreviewName" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource Text}"
-                                   Text="Ton nom" TextTrimming="CharacterEllipsis"/>
-                        <TextBlock x:Name="PreviewTagline" Foreground="{DynamicResource TextMuted}" FontSize="11"
-                                   TextWrapping="Wrap" Visibility="Collapsed"/>
-                        <TextBlock x:Name="PreviewAddress" Foreground="{DynamicResource Text}" Margin="0,4,0,0"
-                                   TextWrapping="Wrap" LineHeight="18" Visibility="Collapsed"/>
-                        <TextBlock x:Name="PreviewIds" Foreground="{DynamicResource Text}" Margin="0,10,0,0"
-                                   TextWrapping="Wrap" LineHeight="18" Visibility="Collapsed"/>
-                        <TextBlock x:Name="PreviewContactWeb" Foreground="{DynamicResource Text}" Margin="0,10,0,0"
-                                   TextWrapping="Wrap" LineHeight="18" Visibility="Collapsed"/>
-                        <TextBlock x:Name="PreviewPayment" Foreground="{DynamicResource Text}" Margin="0,10,0,0"
-                                   TextWrapping="Wrap" LineHeight="18" Visibility="Collapsed"/>
-                    </StackPanel>
-                </Border>
-
-                <Grid Margin="0,0,0,12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="16"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0">
-                        <TextBlock Text="Raison sociale / nom (optionnel)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
-                        <TextBox x:Name="CompanyBox" TextChanged="Emitter_PreviewChanged"/>
-                    </StackPanel>
-                    <StackPanel Grid.Column="2">
-                        <TextBlock Text="Sous-titre (optionnel)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
-                        <TextBox x:Name="CompanyTaglineBox" TextChanged="Emitter_PreviewChanged"/>
-                    </StackPanel>
-                </Grid>
-                <TextBlock Text="Le sous-titre est affiché en gris sous le nom. Ex. : DG-Dev · Développeur web."
-                           Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,-6,0,12"/>
-
-                <TextBlock Text="Adresse" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
-                <TextBox x:Name="CompanyAddressBox" Margin="0,0,0,12" AcceptsReturn="True" TextWrapping="Wrap"
-                         MinHeight="50" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"
-                         TextChanged="Emitter_PreviewChanged"/>
-
-                <Grid Margin="0,0,0,12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="16"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0">
-                        <TextBlock Text="SIRET (optionnel)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
-                        <TextBox x:Name="CompanySiretBox" TextChanged="Emitter_PreviewChanged"/>
-                    </StackPanel>
-                    <StackPanel Grid.Column="2">
-                        <TextBlock Text="N° TVA (optionnel)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
-                        <TextBox x:Name="CompanyVatBox" TextChanged="Emitter_PreviewChanged"/>
-                    </StackPanel>
-                </Grid>
-
-                <Grid Margin="0,0,0,12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="16"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="16"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0">
-                        <TextBlock Text="Forme juridique (optionnel)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
-                        <TextBox x:Name="CompanyLegalFormBox" TextChanged="Emitter_PreviewChanged"/>
-                    </StackPanel>
-                    <StackPanel Grid.Column="2">
-                        <TextBlock Text="Capital social (€, optionnel)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
-                        <TextBox x:Name="CompanyCapitalBox" TextChanged="Emitter_PreviewChanged"/>
-                    </StackPanel>
-                    <StackPanel Grid.Column="4">
-                        <TextBlock Text="Taux TVA par défaut (%)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
-                        <TextBox x:Name="CompanyVatRateBox" TextChanged="Emitter_PreviewChanged"/>
-                    </StackPanel>
-                </Grid>
-                <TextBlock Text="Forme juridique (ex. EI, SASU, SARL) et capital social : affichés si renseignés (obligatoires pour les sociétés). Taux TVA par défaut : 0 % (franchise en base de TVA) par défaut ; mets 20 si tu factures avec TVA."
-                           Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,-6,0,12"/>
-
-                <Grid Margin="0,0,0,12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="16"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0">
-                        <TextBlock Text="E-mail (optionnel)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
-                        <TextBox x:Name="CompanyEmailBox" TextChanged="Emitter_PreviewChanged"/>
-                    </StackPanel>
-                    <StackPanel Grid.Column="2">
-                        <TextBlock Text="Téléphone (optionnel)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
-                        <TextBox x:Name="CompanyPhoneBox" TextChanged="Emitter_PreviewChanged"/>
-                    </StackPanel>
-                </Grid>
-
-                <Grid Margin="0,0,0,12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="16"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0">
-                        <TextBlock Text="Site web (optionnel)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
-                        <TextBox x:Name="CompanyWebsiteBox" TextChanged="Emitter_PreviewChanged"/>
-                    </StackPanel>
-                    <StackPanel Grid.Column="2">
-                        <TextBlock Text="IBAN (optionnel)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
-                        <TextBox x:Name="CompanyIbanBox" TextChanged="Emitter_PreviewChanged"/>
-                    </StackPanel>
-                </Grid>
-
-                <Grid Margin="0,0,0,12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="16"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0">
-                        <TextBlock Text="BIC / SWIFT (optionnel)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
-                        <TextBox x:Name="CompanyBicBox" TextChanged="Emitter_PreviewChanged"/>
-                    </StackPanel>
-                    <Grid Grid.Column="2">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="12"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0">
-                            <TextBlock Text="Délai paiement (j)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
-                            <TextBox x:Name="CompanyPaymentDaysBox" TextChanged="Emitter_PreviewChanged"/>
-                        </StackPanel>
-                        <StackPanel Grid.Column="2">
-                            <TextBlock Text="Pays (ISO)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
-                            <TextBox x:Name="CompanyCountryBox" TextChanged="Emitter_PreviewChanged"/>
-                        </StackPanel>
-                    </Grid>
-                </Grid>
-                <TextBlock Text="Délai : jours entre l'émission et l'échéance (défaut 30 ; 0 = à réception), modifiable à chaque facture. Pays : ex. FR, utilisé par la facture Factur-X."
-                           Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,-6,0,0"/>
-            </StackPanel>
-            </Border>
-        </Grid>
         </ScrollViewer>
     </DockPanel>
 </Window>

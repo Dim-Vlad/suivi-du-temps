@@ -40,17 +40,15 @@ public partial class DashboardDialog : Window
         MonthHours.Text = Hours(month.Sum(p => p.Hours));
         MonthAmount.Text = Money(month.Sum(p => p.Amount));
 
-        // --- Facturation (toutes factures, tous projets) ---
-        var invoices = _repo.GetInvoices(null);
-        var unpaid = invoices.Where(i => !i.IsDraft && !i.IsPaid).ToList();
-        var drafts = invoices.Where(i => i.IsDraft).ToList();
-        var paid = invoices.Where(i => i.IsPaid).ToList();
+        // --- Facturation (factures de l'outil de facturation, TTC) ---
+        var bill = BillingSummary.Compute(_repo.GetBillingStore());
+        var (unpaid, drafts, paid) = (bill.Unpaid, bill.Drafts, bill.Paid);
 
-        UnpaidAmount.Text = Money(unpaid.Sum(i => i.Total));
+        UnpaidAmount.Text = Money(unpaid.Total);
         UnpaidCount.Text = Count(unpaid.Count, "facture émise", "factures émises");
-        DraftAmount.Text = Money(drafts.Sum(i => i.Total));
+        DraftAmount.Text = Money(drafts.Total);
         DraftCount.Text = Count(drafts.Count, "brouillon", "brouillons");
-        PaidAmount.Text = Money(paid.Sum(i => i.Total));
+        PaidAmount.Text = Money(paid.Total);
         PaidCount.Text = Count(paid.Count, "facture payée", "factures payées");
 
         // --- Cumul tous projets (lifetime) ---

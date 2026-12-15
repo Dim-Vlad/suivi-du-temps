@@ -1,0 +1,1394 @@
+/* =====================================================================
+   Facturation DG-Dev
+   Devis, factures et avoirs pour l'EI DG-Dev, avec import des heures
+   depuis « DG-Dev Gestion ».
+   Deux modes :
+   - intégré à DG-Dev Gestion (fenêtre Facturation, WebView2) : données
+     enregistrées dans la base de DG-Dev Gestion, heures lues en direct ;
+   - autonome (navigateur) : localStorage + lecture seule de suivitemps.db.
+   Dans les deux cas : sauvegarde/restauration JSON.
+   ===================================================================== */
+(function () {
+  "use strict";
+
+  /* =================== Outils =================== */
+  const STORE_KEY = "dgdev_facturation_v1";
+  const DEFAULT_LOGO = "assets/logo-dg-dev.png";
+  const euroFmt = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const euro = (n) => euroFmt.format(n || 0);
+  const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+  const num = (v) => { const n = parseFloat(String(v).replace(",", ".")); return isFinite(n) ? n : 0; };
+  const fmtQte = (n) => (Math.round(n * 100) / 100).toLocaleString("fr-FR");
+  const pad = (n) => String(n).padStart(2, "0");
+  const isoLocal = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  const todayISO = () => isoLocal(new Date());
+  const frDate = (iso) => { if (!iso) return ""; const p = iso.slice(0, 10).split("-"); return p.length === 3 ? p[2] + "/" + p[1] + "/" + p[0] : iso; };
+  const addDays = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + (n || 0)); return isoLocal(d); };
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const fmtHours = (h) => { const m = Math.round(h * 60); return Math.floor(m / 60) + " h " + pad(m % 60); };
+  const MONTHS = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
+
+  function toast(msg, ms) {
+    const t = document.createElement("div");
+    t.className = "toast"; t.textContent = msg;
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), ms || 2200);
+  }
+  function autoGrow(el) { el.style.height = "auto"; el.style.height = (el.scrollHeight + 2) + "px"; }
+  function growAll(root) { $$("textarea", root).forEach(autoGrow); }
+  function download(name, text, type) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: type || "application/json" }));
+    a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+
+  /* =================== Pont avec DG-Dev Gestion (mode intégré) ===================
+     La page envoie {id, method, params} ; la fenêtre répond {id, result} ou {id, error}. */
+  const HOST = window.chrome && window.chrome.webview ? window.chrome.webview : null;
+  const EMBEDDED = !!HOST;
+  let rpcSeq = 0;
+  const rpcWait = new Map();
+  if (HOST) {
+    HOST.addEventListener("message", (ev) => {
+      const m = ev.data, w = m && rpcWait.get(m.id);
+      if (!w) return;
+      rpcWait.delete(m.id);
+      if (m.error) w.reject(new Error(m.error)); else w.resolve(m.result);
+    });
+    document.documentElement.classList.add("embedded");
+  }
+  function rpc(method, params) {
+    if (!HOST) return Promise.reject(new Error("Disponible uniquement dans DG-Dev Gestion"));
+    return new Promise((resolve, reject) => {
+      const id = ++rpcSeq;
+      rpcWait.set(id, { resolve, reject });
+      HOST.postMessage({ id, method, params: params || {} });
+    });
+  }
+
+  /* =================== Données =================== */
+  const TYPES = {
+    facture: { label: "Facture", prefix: "F" },
+    devis: { label: "Devis", prefix: "D" },
+    avoir: { label: "Avoir", prefix: "A" }
+  };
+  /* Unités proposées (lignes de document et catalogue de prestations). */
+  const UNITS = ["h", "jour", "demi-journée", "forfait", "mois", "an", "unité", "page", "lot", ""];
+  function unitOptions(cur) {
+    cur = cur || "";
+    const list = UNITS.includes(cur) ? UNITS : UNITS.concat([cur]);
+    return list.map((u) => `<option value="${esc(u)}" ${u === cur ? "selected" : ""}>${esc(u) || "—"}</option>`).join("");
+  }
+  /* Types de clients. Tout ce qui n'est pas « part » est un client professionnel (B2B). */
+  const CLIENT_TYPES = [
+    ["pro", "Entreprise / société"],
+    ["ei", "Entrepreneur individuel / micro-entreprise"],
+    ["liberal", "Profession libérale"],
+    ["asso", "Association"],
+    ["public", "Administration / collectivité"],
+    ["part", "Particulier"]
+  ];
+  const clientTypeLabel = (t) => (CLIENT_TYPES.find((x) => x[0] === (t || "pro")) || CLIENT_TYPES[0])[1];
+  /* Nature de l'opération (mention obligatoire sur les factures depuis la réforme de 2026). */
+  const NATURES = ["Prestation de services", "Livraison de biens", "Mixte : livraison de biens et prestation de services"];
+  /* Les 3 catégories légales, plus les libellés ajoutés dans Réglages (un par ligne). */
+  function natureList(cur) {
+    const perso = String(store.emetteur.naturesPerso || "").split("\n").map((s) => s.trim()).filter(Boolean);
+    const list = NATURES.concat(perso.filter((n) => !NATURES.includes(n)));
+    if (cur && !list.includes(cur)) list.push(cur); // libellé retiré des Réglages mais encore utilisé
+    return list;
+  }
+  const natureOptions = (cur) => natureList(cur).map((n) => `<option ${n === cur ? "selected" : ""}>${esc(n)}</option>`).join("");
+  const natureText = (n) => n.charAt(0).toLowerCase() + n.slice(1);
+
+  function defaults() {
+    return {
+      version: 1,
+      emetteur: {
+        nom: "",
+        tagline: "DG-Dev · Développeur web",
+        adresse: "",
+        siret: "",
+        tvaIntra: "",
+        email: "contact@dg-dev.pro",
+        tel: "",
+        site: "dg-dev.pro",
+        iban: "",
+        bic: "",
+        banque: "",
+        logo: "",
+        regime: "franchise",
+        tauxTva: 20,
+        delaiJours: 30,
+        validiteDevis: 30,
+        acomptePct: 30,
+        natureOperation: "Prestation de services",
+        conditions: "Paiement par virement bancaire.",
+        mentions: "",
+        assurance: "",
+        plafondCA: 83600,
+        seuilTva: 37500
+      },
+      clients: [],
+      prestations: [
+        { id: uid(), libelle: "Développement web", detail: "", unite: "h", pu: 35 },
+        { id: uid(), libelle: "Création de site vitrine", detail: "Conception, intégration, mise en ligne", unite: "forfait", pu: 0 },
+        { id: uid(), libelle: "Maintenance mensuelle", detail: "Mises à jour, sauvegardes, support", unite: "mois", pu: 0 }
+      ],
+      docs: [],
+      lastBackup: null
+    };
+  }
+
+  /* Complète des données lues (base, localStorage ou sauvegarde) avec les valeurs par défaut. */
+  function normalize(d) {
+    const def = defaults();
+    d.emetteur = Object.assign(def.emetteur, d.emetteur || {});
+    d.clients = d.clients || []; d.prestations = d.prestations || []; d.docs = d.docs || [];
+    // Brouillons créés avant la v1.2 : le nombre de sessions et les heures réelles sortent
+    // du détail imprimé et passent dans les données internes de la ligne (rapport d'heures).
+    d.docs.forEach((doc) => {
+      if (doc.statut !== "brouillon") return;
+      (doc.lignes || []).forEach((l) => {
+        const m = /\s·\s(\d+) session\(s\) · (\d+) h (\d+) réelles/.exec(l.detail || "");
+        if (!m) return;
+        l.tt = l.tt || { sessions: +m[1], reel: round2(+m[2] + +m[3] / 60) };
+        l.detail = l.detail.replace(m[0], "");
+      });
+    });
+    return d;
+  }
+  function load() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      return raw ? normalize(JSON.parse(raw)) : defaults();
+    } catch (e) { console.error(e); return defaults(); }
+  }
+  // En mode intégré, les données arrivent de DG-Dev Gestion au démarrage (voir en bas du fichier).
+  let store = EMBEDDED ? defaults() : load();
+  let storeReady = !EMBEDDED;
+
+  /* Ce que DG-Dev Gestion enregistre : les données, plus les sessions reprises sur
+     une facture (numéro, ou « brouillon ») pour son récap « déjà facturé / à facturer ». */
+  function hostPayload() {
+    const sessions = {};
+    store.docs.forEach((d) => {
+      if (d.type === "facture") (d.sessions || []).forEach((s) => { sessions[s] = d.numero || "brouillon"; });
+    });
+    return { json: JSON.stringify(store), sessions };
+  }
+  let saveTimer = null;
+  function save(now) {
+    clearTimeout(saveTimer);
+    const write = () => {
+      saveTimer = null;
+      if (EMBEDDED) {
+        if (storeReady) rpc("saveStore", hostPayload()).catch((e) => toast("⚠ Enregistrement impossible : " + e.message, 5000));
+        return;
+      }
+      try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); }
+      catch (e) { toast("⚠ Enregistrement impossible : " + e.message, 5000); }
+    };
+    if (now) write(); else saveTimer = setTimeout(write, 250);
+  }
+  if (!EMBEDDED) window.addEventListener("beforeunload", () => save(true));
+
+  const getDoc = (id) => store.docs.find((d) => d.id === id);
+  const getClient = (id) => store.clients.find((c) => c.id === id);
+
+  /* =================== Calculs =================== */
+  function docRegime(doc) { return doc.tva || { regime: store.emetteur.regime, taux: store.emetteur.tauxTva }; }
+  function lineAmount(l) { return round2(num(l.qte) * num(l.pu)); }
+  function totals(doc) {
+    const sign = doc.type === "avoir" ? -1 : 1;
+    const ht = round2(doc.lignes.reduce((s, l) => s + lineAmount(l), 0));
+    const r = docRegime(doc);
+    const tva = r.regime === "tva" ? round2(ht * num(r.taux) / 100) : 0;
+    return { ht: sign * ht, tva: sign * tva, ttc: sign * round2(ht + tva), regime: r.regime, taux: num(r.taux) };
+  }
+
+  /* Statut d'affichage : clé CSS + libellé. */
+  function status(doc) {
+    const today = todayISO();
+    if (doc.statut === "brouillon") return { key: "draft", label: "Brouillon" };
+    if (doc.type === "devis") {
+      if (doc.statut === "accepte") return { key: "accepted", label: "Accepté" };
+      if (doc.statut === "refuse") return { key: "refused", label: "Refusé" };
+      if (doc.echeance && doc.echeance < today) return { key: "late", label: "Expiré" };
+      return { key: "sent", label: "Envoyé" };
+    }
+    if (doc.statut === "payee") return { key: "paid", label: doc.type === "avoir" ? "Remboursé" : "Payée" };
+    if (doc.type === "facture" && doc.echeance && doc.echeance < today) return { key: "late", label: "En retard" };
+    return { key: "issued", label: "Émise" };
+  }
+  const badge = (doc) => { const s = status(doc); return `<span class="badge ${s.key}">${esc(s.label)}</span>`; };
+
+  function nextNumber(type, dateISO) {
+    const year = (dateISO || todayISO()).slice(0, 4), p = TYPES[type].prefix;
+    const re = new RegExp("^" + p + year + "-(\\d+)$");
+    let max = 0;
+    store.docs.forEach((d) => { if (d.type === type) { const m = (d.numero || "").match(re); if (m) max = Math.max(max, +m[1]); } });
+    return p + year + "-" + String(max + 1).padStart(3, "0");
+  }
+  function clientOf(doc) { return doc.client || getClient(doc.clientId) || null; }
+  function emetteurOf(doc) { return doc.emetteur || store.emetteur; }
+  function docTitle(doc) { return TYPES[doc.type].label + (doc.numero ? " " + doc.numero : " (brouillon)"); }
+
+  /* Sessions de DG-Dev Gestion déjà reprises dans un document (hors document exclu). */
+  function reservedSessions(exceptDocId) {
+    const set = new Set();
+    store.docs.forEach((d) => { if (d.id !== exceptDocId && d.type === "facture") (d.sessions || []).forEach((s) => set.add(s)); });
+    return set;
+  }
+
+  /* =================== Navigation =================== */
+  const app = $("#app");
+  function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
+  window.addEventListener("hashchange", route);
+  function route() {
+    const h = location.hash.replace(/^#\/?/, "");
+    const [view, id] = h.split("/");
+    let nav = view;
+    closeModal();
+    if (view === "doc" && getDoc(id)) { nav = "documents"; renderEditor(getDoc(id)); }
+    else if (view === "documents") renderDocs();
+    else if (view === "clients") renderClients(id);
+    else if (view === "prestations") renderPrestations();
+    else if (view === "reglages") renderSettings();
+    else { nav = "tableau-de-bord"; renderDashboard(); }
+    $$("#nav a").forEach((a) => a.classList.toggle("active", a.getAttribute("href") === "#/" + nav));
+    window.scrollTo(0, 0);
+  }
+
+  $("#btnNewFacture").addEventListener("click", () => go("#/doc/" + newDoc("facture").id));
+  $("#btnNewDevis").addEventListener("click", () => go("#/doc/" + newDoc("devis").id));
+
+  function newDoc(type, from) {
+    const e = store.emetteur, date = todayISO();
+    const doc = {
+      id: uid(), type, numero: "", statut: "brouillon", date,
+      echeance: addDays(date, type === "devis" ? num(e.validiteDevis) || 30 : num(e.delaiJours) || 30),
+      clientId: "", objet: "", periodeDu: "", periodeAu: "",
+      lignes: [], notes: "", conditions: e.conditions || "", nature: e.natureOperation || NATURES[0],
+      tva: { regime: e.regime, taux: num(e.tauxTva) },
+      sessions: [], refId: "", creeLe: new Date().toISOString()
+    };
+    if (from) {
+      doc.clientId = from.clientId; doc.objet = from.objet; doc.periodeDu = from.periodeDu; doc.periodeAu = from.periodeAu;
+      doc.lignes = from.lignes.map((l) => Object.assign({}, l, { id: uid() }));
+      doc.notes = from.notes; doc.tva = Object.assign({}, docRegime(from));
+      if (from.nature) doc.nature = from.nature;
+      if (type === "devis" && from.type === "devis" && from.acomptePct != null) doc.acomptePct = from.acomptePct;
+    }
+    if (type === "devis" && doc.acomptePct == null) doc.acomptePct = num(e.acomptePct);
+    if (!from && type === "facture") doc.lignes.push({ id: uid(), desc: "", detail: "", qte: 1, unite: "h", pu: 0 });
+    if (!from && type === "devis") doc.lignes.push({ id: uid(), desc: "", detail: "", qte: 1, unite: "forfait", pu: 0 });
+    store.docs.push(doc); save(true);
+    return doc;
+  }
+
+  /* =================== Tableau de bord =================== */
+  let dashYear = new Date().getFullYear();
+  let importProject = null; // projet à présélectionner dans l'import (bouton de DG-Dev Gestion)
+  let pendingImport = null; // ouvre l'import une fois l'éditeur affiché
+  let autoDraft = null;     // brouillon créé pour cet import, retiré s'il reste vide
+  function renderDashboard() {
+    const y = String(dashYear), e = store.emetteur;
+    const issued = store.docs.filter((d) => d.statut !== "brouillon");
+    const factures = issued.filter((d) => d.type !== "devis");
+    let facture = 0, encaisse = 0, aEncaisser = 0, nbRetard = 0, devisAttente = 0, nbDevis = 0;
+    const byMonth = MONTHS.map(() => ({ f: 0, e: 0 }));
+    factures.forEach((d) => {
+      const t = totals(d).ttc;
+      if (d.date.slice(0, 4) === y) { facture += t; byMonth[+d.date.slice(5, 7) - 1].f += t; }
+      if (d.statut === "payee" && d.paiement && d.paiement.date.slice(0, 4) === y) { encaisse += t; byMonth[+d.paiement.date.slice(5, 7) - 1].e += t; }
+      if (d.statut === "emise" && d.type === "facture") { aEncaisser += t; if (status(d).key === "late") nbRetard++; }
+    });
+    issued.filter((d) => d.type === "devis" && d.statut === "envoye" && status(d).key !== "late").forEach((d) => { devisAttente += totals(d).ttc; nbDevis++; });
+    const years = new Set([String(new Date().getFullYear())]);
+    store.docs.forEach((d) => years.add(d.date.slice(0, 4)));
+    const late = factures.filter((d) => d.type === "facture" && status(d).key === "late").sort((a, b) => a.echeance.localeCompare(b.echeance));
+    const meter = (v, max) => { const p = max > 0 ? v / max : 0; return `<div class="meter ${p >= 1 ? "over" : p >= .85 ? "warn" : ""}"><span style="width:${Math.min(100, Math.max(0, p * 100)).toFixed(1)}%"></span></div>`; };
+    const backupOld = store.docs.length && (!store.lastBackup || (Date.now() - new Date(store.lastBackup)) > 30 * 864e5);
+
+    app.innerHTML = `
+      <div class="page-head">
+        <h2>Tableau de bord</h2>
+        <select id="dashYear" style="width:auto">${[...years].sort().reverse().map((yy) => `<option ${yy === y ? "selected" : ""}>${yy}</option>`).join("")}</select>
+        <div class="spacer"></div>
+        <button class="btn" id="dashImport">⏱ Facturer des heures suivies</button>
+      </div>
+      ${!e.siret ? `<div class="notice warn" style="margin-bottom:14px">Votre SIRET n'est pas renseigné : il est obligatoire sur les factures. <a href="#/reglages">Compléter les réglages</a>.</div>` : ""}
+      ${backupOld && !EMBEDDED ? `<div class="notice warn" style="margin-bottom:14px">Vos données ne sont stockées que dans ce navigateur. ${store.lastBackup ? "Dernière sauvegarde le " + frDate(store.lastBackup) + "." : "Aucune sauvegarde pour l'instant."} <a href="#/reglages">Faire une sauvegarde</a>.</div>` : ""}
+      <div class="kpis">
+        <div class="kpi"><div class="k-lbl">Encaissé en ${y}</div><div class="k-val">${euro(encaisse)}</div><div class="k-sub">base du chiffre d'affaires micro</div></div>
+        <div class="kpi"><div class="k-lbl">Facturé en ${y}</div><div class="k-val">${euro(facture)}</div><div class="k-sub">factures émises moins avoirs</div></div>
+        <div class="kpi"><div class="k-lbl">À encaisser</div><div class="k-val">${euro(aEncaisser)}</div><div class="k-sub">${nbRetard ? `<span style="color:var(--danger)">${nbRetard} facture(s) en retard</span>` : "aucun retard"}</div></div>
+        <div class="kpi"><div class="k-lbl">Devis en attente</div><div class="k-val">${euro(devisAttente)}</div><div class="k-sub">${nbDevis} devis envoyé(s)</div></div>
+      </div>
+      <div class="grid2">
+        <div class="panel">
+          <div class="panel-head">Seuils ${y} (sur l'encaissé)</div>
+          <div class="panel-body">
+            <div><label>Plafond micro-entreprise : ${euro(encaisse)} / ${euro(num(e.plafondCA))}</label>${meter(encaisse, num(e.plafondCA))}</div>
+            ${e.regime === "franchise" ? `<div><label>Seuil de franchise de TVA : ${euro(encaisse)} / ${euro(num(e.seuilTva))}</label>${meter(encaisse, num(e.seuilTva))}</div>` : ""}
+            <div class="hint">Montants modifiables dans les Réglages : vérifiez les seuils en vigueur sur economie.gouv.fr / urssaf.fr.</div>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">Factures en retard</div>
+          ${late.length ? `<table class="table">${late.map((d) => `<tr class="click" data-open="${d.id}"><td>${esc(d.numero)}<div class="sub">${esc((clientOf(d) || {}).nom || "—")}</div></td><td class="sub">échue le ${frDate(d.echeance)}</td><td class="r num">${euro(totals(d).ttc)}</td></tr>`).join("")}</table>` : `<div class="empty">Aucune facture en retard.</div>`}
+        </div>
+      </div>
+      <div class="panel" style="margin-top:18px">
+        <div class="panel-head">Détail mensuel ${y}</div>
+        <table class="table">
+          <thead><tr><th>Mois</th><th class="r">Facturé</th><th class="r">Encaissé</th></tr></thead>
+          <tbody>${byMonth.map((m, i) => `<tr><td>${MONTHS[i]}</td><td class="r num">${m.f ? euro(m.f) : "—"}</td><td class="r num">${m.e ? euro(m.e) : "—"}</td></tr>`).join("")}
+          <tr><td><b>Total</b></td><td class="r num"><b>${euro(facture)}</b></td><td class="r num"><b>${euro(encaisse)}</b></td></tr></tbody>
+        </table>
+      </div>`;
+    $("#dashYear").addEventListener("change", (ev) => { dashYear = +ev.target.value; renderDashboard(); });
+    $("#dashImport").addEventListener("click", () => {
+      const d = newDoc("facture"); d.lignes = []; save(true);
+      pendingImport = d.id; go("#/doc/" + d.id);
+    });
+    $$("[data-open]").forEach((tr) => tr.addEventListener("click", () => go("#/doc/" + tr.dataset.open)));
+  }
+
+  /* Enregistre un fichier texte : boîte « Enregistrer sous » dans DG-Dev Gestion, téléchargement sinon. */
+  function saveText(name, text, mime, filter) {
+    if (EMBEDDED) return rpc("saveFile", { name, text, filter }).then((path) => { if (path) toast("Fichier enregistré"); return path; });
+    download(name, (mime === "text/csv" ? "﻿" : "") + text, mime);
+    return Promise.resolve(name);
+  }
+
+  /* Rapport interne (jamais imprimé) : heures facturées / réelles / sessions, ligne par ligne,
+     pour les documents affichés dans la liste (filtres appliqués). Format CSV pour Excel. */
+  function exportHoursReport() {
+    const docs = filteredDocs().slice().reverse();
+    const nb = (n) => (n === "" || n == null) ? "" : String(round2(n)).replace(".", ",");
+    const cell = (v) => { v = String(v == null ? "" : v); return /[;"\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    const head = ["Type", "Numéro", "Date", "Statut", "Client", "Objet", "Désignation", "Projet", "Quantité facturée", "Unité", "Heures réelles", "Sessions", "Écart facturé - réel (h)", "Montant HT"];
+    const rows = [head];
+    let tq = 0, tr = 0, ts = 0, tm = 0;
+    docs.forEach((d) => {
+      const c = clientOf(d) || {}, sign = d.type === "avoir" ? -1 : 1;
+      d.lignes.filter((l) => l.desc || lineAmount(l)).forEach((l) => {
+        const tt = l.tt || null, isH = (l.unite || "") === "h";
+        const ecart = tt && isH ? num(l.qte) - tt.reel : "";
+        rows.push([TYPES[d.type].label, d.numero || "brouillon", frDate(d.date), status(d).label, c.nom || "", d.objet || "", l.desc, tt ? tt.projet || "" : "",
+          nb(sign * num(l.qte)), l.unite || "", tt ? nb(tt.reel) : "", tt ? tt.sessions : "", nb(ecart), nb(sign * lineAmount(l))]);
+        if (d.type !== "devis") {
+          if (isH) tq += sign * num(l.qte);
+          if (tt) { tr += sign * tt.reel; ts += tt.sessions; }
+          tm += sign * lineAmount(l);
+        }
+      });
+    });
+    if (rows.length === 1) { alert("Aucune ligne à exporter avec les filtres actuels."); return; }
+    rows.push([], ["Total factures et avoirs (hors devis)", "", "", "", "", "", "", "", nb(tq), "h", nb(tr), ts, nb(tq - tr), nb(tm)]);
+    const csv = rows.map((r) => r.map(cell).join(";")).join("\r\n");
+    saveText("rapport-heures-" + todayISO() + ".csv", csv, "text/csv", "CSV (*.csv)|*.csv")
+      .catch((e) => alert("Export impossible : " + e.message));
+  }
+
+  /* =================== Liste des documents =================== */
+  const docFilter = { type: "", year: "", statut: "", q: "" };
+  function renderDocs() {
+    const years = [...new Set(store.docs.map((d) => d.date.slice(0, 4)))].sort().reverse();
+    app.innerHTML = `
+      <div class="page-head">
+        <h2>Factures &amp; devis</h2>
+        <div class="spacer"></div>
+        <div class="filters">
+          <select id="fType"><option value="">Tous les types</option><option value="facture">Factures</option><option value="devis">Devis</option><option value="avoir">Avoirs</option></select>
+          <select id="fYear"><option value="">Toutes les années</option>${years.map((y) => `<option>${y}</option>`).join("")}</select>
+          <select id="fStatut"><option value="">Tous les statuts</option><option value="draft">Brouillons</option><option value="issued">Émises (à encaisser)</option><option value="late">En retard / expirés</option><option value="paid">Payées</option><option value="sent">Devis envoyés</option><option value="accepted">Devis acceptés</option></select>
+          <input id="fQ" type="search" placeholder="Rechercher…">
+        </div>
+        <button class="btn" id="hoursReport" title="Pour vous uniquement : heures facturées, heures réelles et sessions des documents affichés">📊 Rapport d'heures (CSV)</button>
+      </div>
+      <div class="panel" id="docsTable"></div>`;
+    const sync = () => {
+      docFilter.type = $("#fType").value; docFilter.year = $("#fYear").value; docFilter.statut = $("#fStatut").value; docFilter.q = $("#fQ").value.trim().toLowerCase();
+      drawDocsTable();
+    };
+    $("#fType").value = docFilter.type; $("#fYear").value = docFilter.year; $("#fStatut").value = docFilter.statut; $("#fQ").value = docFilter.q;
+    ["fType", "fYear", "fStatut"].forEach((id) => $("#" + id).addEventListener("change", sync));
+    $("#fQ").addEventListener("input", sync);
+    $("#hoursReport").addEventListener("click", exportHoursReport);
+    drawDocsTable();
+  }
+  function filteredDocs() {
+    const f = docFilter;
+    return store.docs.filter((d) => {
+      if (f.type && d.type !== f.type) return false;
+      if (f.year && d.date.slice(0, 4) !== f.year) return false;
+      if (f.statut && status(d).key !== f.statut) return false;
+      if (f.q) {
+        const c = clientOf(d) || {};
+        const hay = [d.numero, d.objet, c.nom, TYPES[d.type].label].join(" ").toLowerCase();
+        if (hay.indexOf(f.q) < 0) return false;
+      }
+      return true;
+    }).sort((a, b) => (b.date + b.numero).localeCompare(a.date + a.numero));
+  }
+  function drawDocsTable() {
+    const list = filteredDocs();
+    const el = $("#docsTable");
+    if (!list.length) {
+      el.innerHTML = `<div class="empty">${store.docs.length ? "Aucun document ne correspond aux filtres." : "Aucun document pour l'instant. Créez une facture ou un devis avec les boutons en haut à droite."}</div>`;
+      return;
+    }
+    el.innerHTML = `<table class="table">
+      <thead><tr><th>Numéro</th><th>Date</th><th>Client · objet</th><th class="r">Montant</th><th>Statut</th><th>Échéance</th></tr></thead>
+      <tbody>${list.map((d) => {
+        const c = clientOf(d) || {};
+        return `<tr class="click" data-open="${d.id}">
+          <td><b>${esc(d.numero || "—")}</b><div class="sub">${TYPES[d.type].label}</div></td>
+          <td class="num">${frDate(d.date)}</td>
+          <td>${esc(c.nom || "Client non choisi")}<div class="sub">${esc(d.objet || "")}</div></td>
+          <td class="r num">${euro(totals(d).ttc)}</td>
+          <td>${badge(d)}</td>
+          <td class="num sub">${d.statut === "payee" && d.paiement ? "payée le " + frDate(d.paiement.date) : frDate(d.echeance)}</td>
+        </tr>`;
+      }).join("")}</tbody></table>`;
+    $$("[data-open]", el).forEach((tr) => tr.addEventListener("click", () => go("#/doc/" + tr.dataset.open)));
+  }
+
+  /* =================== Éditeur de document =================== */
+  function renderEditor(doc) {
+    const locked = doc.statut !== "brouillon";
+    const t = TYPES[doc.type];
+    const isF = doc.type === "facture", isD = doc.type === "devis", isA = doc.type === "avoir";
+    const ref = doc.refId ? getDoc(doc.refId) : null;
+    const reg = docRegime(doc);
+    const actions = [];
+    if (!locked) {
+      actions.push(`<button class="btn btn-primary" data-act="emit">${isD ? "Finaliser le devis" : "Émettre " + (isA ? "l'avoir" : "la facture")}</button>`);
+      actions.push(`<button class="btn btn-danger" data-act="delete">Supprimer le brouillon</button>`);
+    } else {
+      if (isD && doc.statut === "envoye") {
+        actions.push(`<button class="btn" data-act="accept">✓ Accepté</button>`, `<button class="btn btn-danger" data-act="refuse">Refusé</button>`);
+      }
+      if (isD && doc.statut === "accepte") {
+        if (num(doc.acomptePct) > 0 && !linkedDocs(doc).some((d) => d.acompteDe === doc.id))
+          actions.push(`<button class="btn btn-primary" data-act="toDeposit">Facture d'acompte (${fmtQte(num(doc.acomptePct))} %)</button>`);
+        const hasDeposit = linkedDocs(doc).some((d) => d.acompteDe === doc.id);
+        actions.push(`<button class="btn ${hasDeposit || !(num(doc.acomptePct) > 0) ? "btn-primary" : ""}" data-act="toInvoice">${hasDeposit ? "Facture de solde" : "Créer la facture"}</button>`);
+      }
+      if (isD && doc.statut !== "envoye") actions.push(`<button class="btn" data-act="reopenQuote">Remettre « envoyé »</button>`);
+      if (isF) actions.push(`<button class="btn" data-act="credit">Créer un avoir</button>`);
+      if (isLastNumber(doc) && doc.statut !== "payee") actions.push(`<button class="btn" data-act="unissue" title="Possible uniquement pour le dernier numéro émis">Annuler l'émission</button>`);
+    }
+    actions.push(`<button class="btn" data-act="duplicate">Dupliquer</button>`);
+    if (EMBEDDED) {
+      actions.push(`<button class="btn" data-act="print">🖨 Imprimer</button>`);
+      actions.push(`<button class="btn btn-primary" data-act="pdf">📄 Enregistrer en PDF</button>`);
+    } else actions.push(`<button class="btn btn-primary" data-act="print">🖨 Imprimer / PDF</button>`);
+
+    const clientOpts = store.clients.slice().sort((a, b) => a.nom.localeCompare(b.nom))
+      .map((c) => `<option value="${c.id}" ${c.id === doc.clientId ? "selected" : ""}>${esc(c.nom)}</option>`).join("");
+    const presta = store.prestations.map((p) => `<option value="${p.id}">${esc(p.libelle)}${p.pu ? " — " + euro(p.pu) + "/" + esc(p.unite) : ""}</option>`).join("");
+
+    app.innerHTML = `
+      <div class="page-head no-print">
+        <a class="btn" href="#/documents">← Documents</a>
+        <h2>${esc(docTitle(doc))}</h2> ${badge(doc)}
+        <div class="spacer"></div>
+        ${actions.join("")}
+      </div>
+      <div class="wrap">
+        <div class="sidebar">
+          ${locked ? `<div class="notice">${isD ? "Devis finalisé" : "Document émis"} : son contenu est verrouillé (obligation de numérotation continue). ${isF ? "Pour corriger une facture émise, créez un avoir puis une nouvelle facture." : ""}</div>` : ""}
+          ${(isF || isA) && locked ? paymentPanel(doc) : ""}
+          <fieldset id="docForm" ${locked ? "disabled" : ""}>
+            <div class="panel">
+              <div class="panel-head">${t.label}</div>
+              <div class="panel-body">
+                <div class="row2">
+                  <div><label for="d_date">Date d'émission</label><input id="d_date" type="date" data-f="date" value="${esc(doc.date)}"></div>
+                  <div><label for="d_ech">${isD ? "Valable jusqu'au" : isA ? "Date de remboursement" : "Échéance"}</label><input id="d_ech" type="date" data-f="echeance" value="${esc(doc.echeance)}"></div>
+                </div>
+                <div><label for="d_objet">Objet</label><input id="d_objet" data-f="objet" value="${esc(doc.objet)}" placeholder="Ex. Refonte du site vitrine"></div>
+                ${isA ? "" : `<div><label for="d_nature">Nature de l'opération</label><select id="d_nature" data-f="nature">${natureOptions(doc.nature || store.emetteur.natureOperation)}</select></div>`}
+                <div class="row2">
+                  <div><label for="d_du">Prestation du</label><input id="d_du" type="date" data-f="periodeDu" value="${esc(doc.periodeDu)}"></div>
+                  <div><label for="d_au">au</label><input id="d_au" type="date" data-f="periodeAu" value="${esc(doc.periodeAu)}"></div>
+                </div>
+                ${ref ? `<div class="hint">${isA ? "Avoir sur" : doc.acompteDe ? "Acompte sur le" : "Issu du"} ${esc(docTitle(ref))} — <a href="#/doc/${ref.id}">ouvrir</a></div>` : ""}
+                ${isD && linkedDocs(doc).length ? `<div class="hint">Factures liées : ${linkedDocs(doc).map((d) => `<a href="#/doc/${d.id}">${esc(docTitle(d))}</a>${d.acompteDe ? " (acompte)" : ""}`).join(", ")}</div>` : ""}
+                ${!locked ? `<div class="hint">Le numéro est attribué à l'émission, dans l'ordre chronologique (${esc(nextNumber(doc.type, doc.date))}).</div>` : ""}
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">Client <span class="spacer"></span>${!locked ? `<button class="btn btn-sm" type="button" data-act="newClient">＋ Nouveau</button>` : ""}</div>
+              <div class="panel-body">
+                ${locked ? `<div><b>${esc((clientOf(doc) || {}).nom || "—")}</b></div>` : `
+                <select id="d_client" data-f="clientId"><option value="">— Choisir un client —</option>${clientOpts}</select>
+                ${doc.clientId ? `<div class="hint">${esc(clientSummary(getClient(doc.clientId)))} · <a href="#/clients/${doc.clientId}">modifier la fiche</a></div>` : ""}`}
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">Lignes</div>
+              <div class="panel-body">
+                <div id="lines">${doc.lignes.map((l, i) => lineHTML(l, i)).join("")}</div>
+                ${!locked ? `<div class="line-tools">
+                  <button class="btn" type="button" data-act="addLine">+ Ligne</button>
+                  ${isF ? `<button class="btn" type="button" data-act="import">⏱ Importer des heures</button>` : ""}
+                </div>
+                ${presta ? `<select id="d_presta"><option value="">＋ Ajouter une prestation du catalogue…</option>${presta}</select>` : ""}
+                ${(doc.sessions || []).length ? `<div class="hint">${doc.sessions.length} session(s) de suivi du temps rattachée(s). <a href="#" data-act="releaseSessions">Libérer</a></div>` : ""}` : ""}
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">TVA, règlement &amp; notes</div>
+              <div class="panel-body">
+                <div class="row2">
+                  <div><label for="d_regime">TVA</label>
+                    <select id="d_regime" data-f="tva.regime"><option value="franchise" ${reg.regime === "franchise" ? "selected" : ""}>Franchise (art. 293 B)</option><option value="tva" ${reg.regime === "tva" ? "selected" : ""}>Assujetti</option></select></div>
+                  <div ${reg.regime === "tva" ? "" : "hidden"}><label for="d_taux">Taux (%)</label><input id="d_taux" type="number" step="0.1" min="0" data-f="tva.taux" value="${esc(reg.taux)}"></div>
+                </div>
+                ${!isD ? `<div><label for="d_cond">Conditions de règlement</label><textarea id="d_cond" data-f="conditions">${esc(doc.conditions)}</textarea></div>` : ""}
+                ${isD ? `<div><label for="d_acompte">Acompte à la signature (%)</label><input id="d_acompte" type="number" step="5" min="0" max="100" data-f="acomptePct" value="${esc(doc.acomptePct == null ? "" : doc.acomptePct)}"><div class="hint">0 = pas d'acompte. Une fois le devis accepté, un bouton crée la facture d'acompte, puis la facture de solde qui la déduit.</div></div>` : ""}
+                <div><label for="d_notes">Note visible sur le document (optionnel)</label><textarea id="d_notes" data-f="notes">${esc(doc.notes)}</textarea></div>
+              </div>
+            </div>
+          </fieldset>
+        </div>
+        <div class="paper-scroll"><div id="paper"></div></div>
+      </div>`;
+
+    const form = $("#docForm");
+    growAll(form);
+    drawPaper(doc);
+
+    if (!locked) {
+      form.addEventListener("input", (ev) => {
+        if (ev.target.tagName === "TEXTAREA") autoGrow(ev.target);
+        if (ev.target.id === "d_presta") return;
+        readForm(doc); save(); drawPaper(doc);
+      });
+      form.addEventListener("change", (ev) => {
+        if (ev.target.id === "d_presta") {
+          const p = store.prestations.find((x) => x.id === ev.target.value);
+          if (p) { doc.lignes.push({ id: uid(), desc: p.libelle, detail: p.detail || "", qte: 1, unite: p.unite || "", pu: num(p.pu) }); save(true); renderEditor(doc); }
+          return;
+        }
+        if (ev.target.id === "d_client" || ev.target.id === "d_regime" || ev.target.id === "d_date") {
+          if (ev.target.id === "d_date" && doc.type === "facture" && doc.lignes.length) { /* échéance gardée telle quelle */ }
+          readForm(doc); save(true); renderEditor(doc);
+        }
+      });
+    }
+    app.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", (ev) => { ev.preventDefault(); editorAction(doc, b.dataset.act, b); }));
+    if (locked && (isF || isA)) bindPaymentPanel(doc);
+    if (pendingImport === doc.id) { pendingImport = null; openImportModal(doc); autoDraft = doc.id; }
+  }
+
+  function lineHTML(l, i) {
+    return `<div class="line" data-i="${i}">
+      <textarea class="l-desc" rows="1" data-l="desc" placeholder="Désignation : développement, maintenance…">${esc(l.desc)}</textarea>
+      <textarea class="l-detail" rows="1" data-l="detail" placeholder="Détail (optionnel)">${esc(l.detail)}</textarea>
+      <div class="line-row">
+        <label class="mini">Quantité<input class="num" type="number" step="1" data-l="qte" value="${esc(l.qte)}"></label>
+        <label class="mini" style="flex:.8">Unité<select data-l="unite">${unitOptions(l.unite)}</select></label>
+        <label class="mini">Prix unit. HT €<input class="num" type="number" step="1" data-l="pu" value="${esc(l.pu)}"></label>
+        <button class="icon-btn" type="button" data-act="removeLine" data-i="${i}" title="Supprimer cette ligne">×</button>
+      </div>
+    </div>`;
+  }
+
+  function readForm(doc) {
+    $$("[data-f]", $("#docForm")).forEach((el) => {
+      const k = el.dataset.f;
+      if (k === "tva.regime") doc.tva = Object.assign({}, docRegime(doc), { regime: el.value });
+      else if (k === "tva.taux") doc.tva = Object.assign({}, docRegime(doc), { taux: num(el.value) });
+      else doc[k] = el.value;
+    });
+    $$(".line", $("#lines")).forEach((row) => {
+      const l = doc.lignes[+row.dataset.i]; if (!l) return;
+      $$("[data-l]", row).forEach((el) => { const k = el.dataset.l; l[k] = (k === "qte" || k === "pu") ? num(el.value) : el.value; });
+    });
+  }
+
+  function clientSummary(c) {
+    if (!c) return "";
+    return [clientTypeLabel(c.type), (c.adresse || "").split("\n")[0], c.siren ? "SIREN/SIRET " + c.siren : ""].filter(Boolean).join(" · ");
+  }
+
+  function isLastNumber(doc) {
+    if (!doc.numero) return false;
+    const y = doc.numero.slice(1, 5);
+    return nextNumber(doc.type, y + "-01-01") === (TYPES[doc.type].prefix + y + "-" + String(+doc.numero.split("-")[1] + 1).padStart(3, "0"));
+  }
+
+  function editorAction(doc, act, btn) {
+    switch (act) {
+      case "addLine":
+        readForm(doc); doc.lignes.push({ id: uid(), desc: "", detail: "", qte: 1, unite: doc.type === "devis" ? "forfait" : "h", pu: 0 });
+        save(true); renderEditor(doc); break;
+      case "removeLine":
+        readForm(doc); doc.lignes.splice(+btn.dataset.i, 1); save(true); renderEditor(doc); break;
+      case "newClient":
+        readForm(doc);
+        openClientModal(null, (c) => { doc.clientId = c.id; save(true); renderEditor(doc); });
+        break;
+      case "import": readForm(doc); save(true); openImportModal(doc); break;
+      case "releaseSessions":
+        if (confirm("Ne plus rattacher ces " + doc.sessions.length + " sessions à ce document ? (les lignes restent, mais les heures pourront être importées à nouveau)")) { doc.sessions = []; save(true); renderEditor(doc); }
+        break;
+      case "emit": emitDoc(doc); break;
+      case "delete":
+        if (confirm("Supprimer définitivement ce brouillon ?")) { store.docs = store.docs.filter((d) => d.id !== doc.id); save(true); go("#/documents"); }
+        break;
+      case "unissue":
+        if (confirm("Annuler l'émission de " + doc.numero + " ?\nN'utilisez ceci que si le document n'a pas encore été envoyé au client. Le numéro sera libéré.")) {
+          doc.statut = "brouillon"; doc.numero = ""; delete doc.client; delete doc.emetteur; delete doc.emisLe; save(true); renderEditor(doc);
+        }
+        break;
+      case "accept": doc.statut = "accepte"; save(true); renderEditor(doc); break;
+      case "refuse": doc.statut = "refuse"; save(true); renderEditor(doc); break;
+      case "reopenQuote": doc.statut = "envoye"; save(true); renderEditor(doc); break;
+      case "toDeposit": {
+        const pct = num(doc.acomptePct), ht = Math.abs(totals(doc).ht);
+        const f = newDoc("facture", doc);
+        f.refId = doc.id; f.acompteDe = doc.id; f.objet = "Acompte — " + (doc.objet || "devis " + doc.numero);
+        f.lignes = [{ id: uid(), desc: "Acompte de " + fmtQte(pct) + " % sur le devis n° " + doc.numero + " du " + frDate(doc.date),
+          detail: doc.objet || "", qte: 1, unite: "forfait", pu: round2(ht * pct / 100) }];
+        f.echeance = f.date;
+        save(true); go("#/doc/" + f.id); toast("Facture d'acompte créée à partir du devis " + doc.numero); break;
+      }
+      case "toInvoice": {
+        const deposits = linkedDocs(doc).filter((d) => d.acompteDe === doc.id);
+        const drafts = deposits.filter((d) => d.statut === "brouillon");
+        if (drafts.length && !confirm("La facture d'acompte est encore en brouillon : elle ne sera pas déduite.\nCréer la facture quand même ?")) break;
+        const f = newDoc("facture", doc); f.refId = doc.id; f.objet = doc.objet;
+        deposits.filter((d) => d.statut !== "brouillon").forEach((d) => {
+          f.lignes.push({ id: uid(), desc: "Acompte versé — facture n° " + d.numero + " du " + frDate(d.date), detail: "", qte: 1, unite: "", pu: -Math.abs(totals(d).ht) });
+        });
+        save(true); go("#/doc/" + f.id);
+        toast((deposits.length ? "Facture de solde" : "Facture") + " créée à partir du devis " + doc.numero); break;
+      }
+      case "credit": {
+        const a = newDoc("avoir", doc); a.refId = doc.id; a.objet = "Avoir sur la facture " + doc.numero + (doc.objet ? " — " + doc.objet : "");
+        a.clientId = doc.clientId || ""; a.echeance = a.date; save(true); go("#/doc/" + a.id);
+        toast("Avoir créé : ajustez les lignes s'il est partiel"); break;
+      }
+      case "duplicate": {
+        const d = newDoc(doc.type, doc); if (doc.client && !getClient(doc.clientId)) d.clientId = ""; save(true); go("#/doc/" + d.id); toast("Copie créée en brouillon"); break;
+      }
+      case "print": printDoc(doc); break;
+      case "pdf": savePdf(doc); break;
+    }
+  }
+
+  function emitDoc(doc) {
+    readForm(doc);
+    const e = store.emetteur, errs = [];
+    if (!doc.clientId || !getClient(doc.clientId)) errs.push("choisir un client");
+    if (!doc.lignes.some((l) => l.desc.trim() && lineAmount(l) !== 0)) errs.push("ajouter au moins une ligne avec une désignation et un montant");
+    if (!doc.date) errs.push("indiquer la date d'émission");
+    if (doc.type !== "devis" && !e.siret) errs.push("renseigner votre SIRET dans les Réglages");
+    if (!e.nom || !e.adresse) errs.push("renseigner votre nom et adresse dans les Réglages");
+    if (errs.length) { alert("Avant d'émettre, il faut :\n• " + errs.join("\n• ")); return; }
+    const lastDate = store.docs.filter((d) => d.type === doc.type && d.numero && d.date.slice(0, 4) === doc.date.slice(0, 4)).map((d) => d.date).sort().pop();
+    if (lastDate && doc.date < lastDate && !confirm("Attention : un document de la même série est daté du " + frDate(lastDate) + ", après celui-ci. La numérotation doit suivre l'ordre chronologique.\nÉmettre quand même ?")) return;
+    const numero = nextNumber(doc.type, doc.date);
+    const verb = doc.type === "devis" ? "Finaliser ce devis" : "Émettre ce document";
+    if (!confirm(verb + " sous le numéro " + numero + " ?\nIl ne sera plus modifiable ensuite.")) return;
+    doc.numero = numero;
+    doc.statut = doc.type === "devis" ? "envoye" : "emise";
+    doc.client = Object.assign({}, getClient(doc.clientId));
+    const em = Object.assign({}, e); delete em.logo; doc.emetteur = em;
+    doc.tva = Object.assign({}, docRegime(doc));
+    doc.emisLe = new Date().toISOString();
+    doc.lignes = doc.lignes.filter((l) => l.desc.trim() || lineAmount(l) !== 0);
+    save(true); renderEditor(doc); toast(TYPES[doc.type].label + " " + numero + " enregistré(e)");
+    archivePdf(doc);
+  }
+
+  /* Factures (acompte, solde…) créées à partir d'un devis. */
+  function linkedDocs(devis) { return store.docs.filter((d) => d.type === "facture" && d.refId === devis.id); }
+
+  /* Mode intégré : copie PDF de chaque document émis dans Documents\DG-Dev Gestion\Archives\AAAA. */
+  function archivePdf(doc) {
+    if (!EMBEDDED) return;
+    setTimeout(() => {
+      rpc("archivePdf", { title: printTitle(doc), year: (doc.date || "").slice(0, 4) })
+        .then(() => toast("Copie PDF archivée"))
+        .catch((e) => toast("⚠ Archive PDF impossible : " + e.message, 5000));
+    }, 400);
+  }
+
+  /* ---------- Règlement ---------- */
+  function paymentPanel(doc) {
+    const p = doc.paiement || {}, isA = doc.type === "avoir";
+    const modes = ["Virement", "Chèque", "Carte bancaire", "Espèces", "PayPal", "Autre"];
+    if (doc.statut === "payee") {
+      return `<div class="panel"><div class="panel-head">${isA ? "Remboursement" : "Règlement"}</div><div class="panel-body">
+        <div>${isA ? "Remboursé" : "Payée"} le <b>${frDate(p.date)}</b> par <b>${esc(p.mode || "—")}</b>${p.ref ? " · " + esc(p.ref) : ""}</div>
+        <button class="btn btn-sm" type="button" id="payUndo" style="align-self:flex-start">Annuler ${isA ? "le remboursement" : "le paiement"}</button></div></div>`;
+    }
+    return `<div class="panel"><div class="panel-head">${isA ? "Remboursement" : "Règlement"}</div><div class="panel-body">
+      <div class="row2">
+        <div><label for="payDate">Date</label><input id="payDate" type="date" value="${todayISO()}"></div>
+        <div><label for="payMode">Mode</label><select id="payMode">${modes.map((m) => `<option>${m}</option>`).join("")}</select></div>
+      </div>
+      <div><label for="payRef">Référence (optionnel)</label><input id="payRef" placeholder="N° de chèque, libellé du virement…"></div>
+      <button class="btn btn-primary" type="button" id="payOk" style="align-self:flex-start">✓ Marquer comme ${isA ? "remboursé" : "payée"}</button>
+    </div></div>`;
+  }
+  function bindPaymentPanel(doc) {
+    const ok = $("#payOk"), undo = $("#payUndo");
+    if (ok) ok.addEventListener("click", () => {
+      const date = $("#payDate").value; if (!date) { alert("Indiquez la date du paiement."); return; }
+      doc.paiement = { date, mode: $("#payMode").value, ref: $("#payRef").value.trim() };
+      doc.statut = "payee"; save(true); renderEditor(doc);
+    });
+    if (undo) undo.addEventListener("click", () => {
+      if (!confirm("Annuler l'enregistrement du paiement ?")) return;
+      doc.statut = "emise"; delete doc.paiement; save(true); renderEditor(doc);
+    });
+  }
+
+  /* =================== Aperçu A4 =================== */
+  function drawPaper(doc) { $("#paper").innerHTML = paperHTML(doc); }
+
+  function paperHTML(doc) {
+    const e = emetteurOf(doc), c = clientOf(doc) || {};
+    const t = totals(doc), isF = doc.type === "facture", isD = doc.type === "devis", isA = doc.type === "avoir";
+    const sign = isA ? -1 : 1, franchise = t.regime !== "tva";
+    const ref = doc.refId ? getDoc(doc.refId) : null;
+    const logo = store.emetteur.logo || DEFAULT_LOGO;
+    const metaLines = [e.adresse, e.tel ? "Tél. " + e.tel : "", e.email, e.site].filter(Boolean).join("\n");
+    const ids = [e.siret ? "SIRET : " + e.siret : "", e.tvaIntra && !franchise ? "TVA intracom. : " + e.tvaIntra : ""].filter(Boolean).join("\n");
+
+    const dates = [];
+    dates.push("Date : <b>" + (frDate(doc.date) || "—") + "</b>");
+    if (isF && doc.echeance) dates.push("Échéance : <b>" + frDate(doc.echeance) + "</b>");
+    if (isD && doc.echeance) dates.push("Valable jusqu'au : <b>" + frDate(doc.echeance) + "</b>");
+    if (doc.periodeDu || doc.periodeAu) {
+      dates.push(doc.periodeDu && doc.periodeAu && doc.periodeDu !== doc.periodeAu
+        ? "Prestation : du <b>" + frDate(doc.periodeDu) + "</b> au <b>" + frDate(doc.periodeAu) + "</b>"
+        : "Prestation le : <b>" + frDate(doc.periodeDu || doc.periodeAu) + "</b>");
+    }
+    if (ref && ref.numero) dates.push((isA ? "Facture d'origine : " : "Devis : ") + "<b>" + esc(ref.numero) + "</b>");
+
+    const rows = doc.lignes.filter((l) => l.desc || lineAmount(l)).map((l) => `<tr>
+      <td>${esc(l.desc || "—")}${l.detail ? `<div class="detail">${esc(l.detail)}</div>` : ""}</td>
+      <td class="r num">${fmtQte(num(l.qte))}${l.unite ? " " + esc(l.unite) : ""}</td>
+      <td class="r num">${euro(num(l.pu))}</td>
+      <td class="r num">${euro(sign * lineAmount(l))}</td></tr>`).join("")
+      || `<tr><td colspan="4" class="empty-note">Ajoutez des lignes dans le panneau de gauche…</td></tr>`;
+
+    const totRows = franchise
+      ? `<tr class="ttc"><td class="lbl">${isA ? "Montant de l'avoir" : isD ? "Total" : "Net à payer"}</td><td class="val">${euro(t.ttc)}</td></tr>`
+      : `<tr><td class="lbl">Total HT</td><td class="val">${euro(t.ht)}</td></tr>
+         <tr><td class="lbl">TVA (${fmtQte(t.taux)} %)</td><td class="val">${euro(t.tva)}</td></tr>
+         <tr class="ttc"><td class="lbl">${isA ? "Montant de l'avoir TTC" : isD ? "Total TTC" : "Net à payer TTC"}</td><td class="val">${euro(t.ttc)}</td></tr>`;
+
+    const bank = [e.iban ? "IBAN : " + e.iban : "", e.bic ? "BIC : " + e.bic : "", e.banque ? "Banque : " + e.banque : "", e.iban ? "Titulaire : " + e.nom : ""].filter(Boolean).join("\n");
+
+    const mentions = [];
+    if (franchise) mentions.push("TVA non applicable, art. 293 B du CGI.");
+    if (isA && ref) mentions.push("Avoir relatif à la facture n° " + (ref.numero || "—") + " du " + frDate(ref.date) + ".");
+    if (isF && doc.acompteDe && ref) mentions.push("Facture d'acompte relative au devis n° " + (ref.numero || "—") + " du " + frDate(ref.date) + ".");
+    if (isF) {
+      mentions.push("Pas d'escompte pour paiement anticipé.");
+      if (c.type !== "part") mentions.push("En cas de retard de paiement : pénalités au taux de 3 fois le taux d'intérêt légal, et indemnité forfaitaire pour frais de recouvrement de 40 € (art. L441-10 et D441-5 du Code de commerce).");
+    }
+    if (e.assurance) mentions.push("Assurance responsabilité civile professionnelle : " + e.assurance + ".");
+    if (e.mentions) mentions.push(e.mentions);
+    mentions.push([e.nom, "Entrepreneur individuel", e.siret ? "SIRET " + e.siret : "", e.site].filter(Boolean).join(" — "));
+
+    return `<div class="facture">
+      ${doc.statut === "brouillon" ? `<div class="watermark">BROUILLON</div>` : ""}
+      <div class="fac-top">
+        <div class="fac-emetteur">
+          <img class="fac-logo" src="${esc(logo)}" alt="">
+          <div class="fac-club">${esc(e.nom || "Votre nom EI")}</div>
+          ${e.tagline ? `<div class="fac-tagline">${esc(e.tagline)}</div>` : ""}
+          <div class="meta">${esc(metaLines)}</div>
+          ${ids ? `<div class="meta">${esc(ids)}</div>` : ""}
+        </div>
+        <div class="fac-title">
+          <h2>${TYPES[doc.type].label}</h2>
+          <div class="fac-num">${doc.numero ? "N° " + esc(doc.numero) : "Brouillon — non numéroté"}</div>
+          <div class="dates">${dates.join("<br>")}</div>
+        </div>
+      </div>
+      <div class="fac-client"><div class="box">
+        <div class="lbl">${isD ? "Client" : isA ? "Avoir au bénéfice de" : "Facturé à"}</div>
+        <div class="nom">${esc(c.nom || "—")}</div>
+        ${c.contact ? `<div class="adr">À l'attention de ${esc(c.contact)}</div>` : ""}
+        <div class="adr">${esc(c.adresse || "")}</div>
+        <div class="adr">${esc([c.siren ? "SIREN/SIRET : " + c.siren : "", c.tva ? "TVA intracom. : " + c.tva : ""].filter(Boolean).join("\n"))}</div>
+      </div></div>
+      ${doc.objet ? `<div class="fac-objet"><b>Objet :</b> ${esc(doc.objet)}</div>` : ""}
+      ${isA ? "" : `<div class="fac-objet" style="margin-top:-6px; font-size:11px; color:#6b7188">Nature de l'opération : ${esc(natureText(doc.nature || e.natureOperation || NATURES[0]))}</div>`}
+      <table class="fac-lignes">
+        <thead><tr><th>Désignation</th><th class="r">Qté</th><th class="r">Prix unit.${franchise ? "" : " HT"}</th><th class="r">Montant${franchise ? "" : " HT"}</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <div class="fac-totaux"><table>${totRows}</table></div>
+      ${doc.notes ? `<div class="fac-block" style="margin-top:18px"><div class="lbl">Note</div><div class="txt">${esc(doc.notes)}</div></div>` : ""}
+      ${isF ? `<div class="fac-paiement">
+        <div class="fac-block"><div class="lbl">Règlement</div><div class="txt">${esc(doc.conditions || "")}${doc.echeance ? "\nÀ régler au plus tard le " + frDate(doc.echeance) + "." : ""}</div></div>
+        ${bank ? `<div class="fac-block"><div class="lbl">Coordonnées bancaires</div><div class="txt">${esc(bank)}</div></div>` : ""}
+      </div>` : ""}
+      ${doc.statut === "payee" && doc.paiement ? `<div class="fac-paid">${isA ? "REMBOURSÉ" : "PAYÉE"} LE ${frDate(doc.paiement.date)} — ${esc((doc.paiement.mode || "").toUpperCase())}</div>` : ""}
+      ${isD && num(doc.acomptePct) > 0 ? `<div class="fac-block" style="margin-top:18px"><div class="lbl">Conditions</div><div class="txt">Acompte de ${fmtQte(num(doc.acomptePct))} % à la signature, soit ${euro(round2(t.ttc * num(doc.acomptePct) / 100))}${franchise ? "" : " TTC"}. Solde à la livraison.</div></div>` : ""}
+      ${isD ? `<div class="fac-signature"><div class="box"><b>Bon pour accord</b><br>Date, signature et mention manuscrite « Bon pour accord ».</div></div>` : ""}
+      <div class="fac-mentions">${esc(mentions.join("\n"))}</div>
+    </div>`;
+  }
+
+  /* Titre du document imprimé (= nom de fichier PDF proposé). */
+  function printTitle(doc) {
+    const c = clientOf(doc) || {};
+    return [docTitle(doc), c.nom].filter(Boolean).join(" - ");
+  }
+
+  /* Mode intégré : DG-Dev Gestion enregistre le PDF (A4, sans en-têtes du navigateur) puis l'ouvre. */
+  function savePdf(doc) {
+    rpc("savePdf", { title: printTitle(doc) })
+      .then((path) => { if (path) toast("PDF enregistré"); })
+      .catch((e) => alert("PDF impossible : " + e.message));
+  }
+
+  function printDoc(doc) {
+    const old = document.title;
+    document.title = printTitle(doc);
+    const restore = () => { document.title = old; window.removeEventListener("afterprint", restore); };
+    window.addEventListener("afterprint", restore);
+    window.print();
+  }
+
+  /* =================== Clients =================== */
+  function clientFormHTML(c) {
+    c = c || {};
+    return `
+      <div><label for="c_nom">Nom / raison sociale</label><input id="c_nom" value="${esc(c.nom)}" placeholder="Société, association ou nom du particulier"></div>
+      <div class="row2">
+        <div><label for="c_type">Type</label><select id="c_type">${CLIENT_TYPES.map(([v, lbl]) => `<option value="${v}" ${(c.type || "pro") === v ? "selected" : ""}>${lbl}</option>`).join("")}</select></div>
+        <div><label for="c_contact">À l'attention de</label><input id="c_contact" value="${esc(c.contact)}" placeholder="Nom du contact"></div>
+      </div>
+      <div><label for="c_adresse">Adresse</label><textarea id="c_adresse" placeholder="Rue&#10;Code postal Ville">${esc(c.adresse)}</textarea></div>
+      <div class="row2">
+        <div><label for="c_siren">SIREN / SIRET</label><input id="c_siren" value="${esc(c.siren)}"></div>
+        <div><label for="c_tva">N° TVA intracom.</label><input id="c_tva" value="${esc(c.tva)}"></div>
+      </div>
+      <div class="row2">
+        <div><label for="c_email">E-mail</label><input id="c_email" type="email" value="${esc(c.email)}"></div>
+        <div><label for="c_tel">Téléphone</label><input id="c_tel" value="${esc(c.tel)}"></div>
+      </div>
+      <div><label for="c_notes">Notes internes</label><textarea id="c_notes">${esc(c.notes)}</textarea></div>
+      <div class="hint">Le SIREN du client professionnel devient une mention obligatoire avec la facturation électronique.</div>`;
+  }
+  function readClientForm(root, c) {
+    ["nom", "type", "contact", "adresse", "siren", "tva", "email", "tel", "notes"].forEach((k) => { c[k] = $("#c_" + k, root).value.trim(); });
+    return c;
+  }
+
+  function renderClients(selId) {
+    const list = store.clients.slice().sort((a, b) => a.nom.localeCompare(b.nom));
+    const sel = selId === "nouveau" ? null : getClient(selId);
+    const stats = (c) => {
+      const ds = store.docs.filter((d) => d.clientId === c.id && d.statut !== "brouillon" && d.type !== "devis");
+      return { n: store.docs.filter((d) => d.clientId === c.id).length, total: ds.reduce((s, d) => s + totals(d).ttc, 0) };
+    };
+    app.innerHTML = `
+      <div class="page-head"><h2>Clients</h2><div class="spacer"></div><a class="btn btn-primary" href="#/clients/nouveau">＋ Nouveau client</a></div>
+      <div class="wrap">
+        <div class="panel">
+          <div class="panel-head">${list.length} client(s)</div>
+          ${list.length ? `<table class="table">${list.map((c) => { const s = stats(c); return `<tr class="click" data-c="${c.id}" ${sel && sel.id === c.id ? 'style="outline:2px solid var(--accent); outline-offset:-2px"' : ""}><td><b>${esc(c.nom)}</b><div class="sub">${esc(clientSummary(c))}</div></td><td class="r num sub">${s.n} doc.<br>${euro(s.total)}</td></tr>`; }).join("")}</table>` : `<div class="empty">Aucun client. Ils sont aussi créés automatiquement lors d'un import d'heures.</div>`}
+        </div>
+        ${sel || selId === "nouveau" ? `<div class="panel" id="clientPanel">
+          <div class="panel-head">${sel ? "Fiche client" : "Nouveau client"}</div>
+          <div class="panel-body">${clientFormHTML(sel)}
+            <div style="display:flex; gap:8px; flex-wrap:wrap">
+              <button class="btn btn-primary" id="cSave">Enregistrer</button>
+              ${sel ? `<button class="btn" id="cInvoice">＋ Facture pour ce client</button><button class="btn btn-danger" id="cDel">Supprimer</button>` : ""}
+            </div>
+          </div></div>` : `<div class="empty">Sélectionnez un client pour voir ou modifier sa fiche.</div>`}
+      </div>`;
+    $$("[data-c]").forEach((tr) => tr.addEventListener("click", () => go("#/clients/" + tr.dataset.c)));
+    const panel = $("#clientPanel");
+    if (!panel) return;
+    growAll(panel);
+    panel.addEventListener("input", (ev) => { if (ev.target.tagName === "TEXTAREA") autoGrow(ev.target); });
+    $("#cSave").addEventListener("click", () => {
+      const c = readClientForm(panel, sel || { id: uid() });
+      if (!c.nom) { alert("Le nom du client est obligatoire."); return; }
+      if (!sel) store.clients.push(c);
+      save(true); toast("Client enregistré"); go("#/clients/" + c.id);
+    });
+    if (sel) {
+      $("#cInvoice").addEventListener("click", () => { const d = newDoc("facture"); d.clientId = sel.id; save(true); go("#/doc/" + d.id); });
+      $("#cDel").addEventListener("click", () => {
+        const used = store.docs.filter((d) => d.clientId === sel.id && d.statut === "brouillon").length;
+        if (used) { alert("Ce client est utilisé par " + used + " brouillon(s). Supprimez-les ou changez leur client d'abord."); return; }
+        if (!confirm("Supprimer la fiche de « " + sel.nom + " » ? Les documents émis gardent leurs coordonnées.")) return;
+        store.clients = store.clients.filter((c) => c.id !== sel.id); save(true); go("#/clients");
+      });
+    }
+  }
+
+  /* =================== Prestations (catalogue) =================== */
+  function renderPrestations() {
+    app.innerHTML = `
+      <div class="page-head"><h2>Prestations</h2><div class="spacer"></div><button class="btn btn-primary" id="pAdd">＋ Prestation</button></div>
+      <div class="hint" style="margin:-8px 0 14px">Catalogue réutilisable dans les factures et devis (menu « Ajouter une prestation du catalogue »).</div>
+      <div class="panel"><table class="table">
+        <thead><tr><th style="width:30%">Libellé</th><th>Détail</th><th style="width:120px">Unité</th><th style="width:140px" class="r">Prix unit. HT</th><th style="width:50px"></th></tr></thead>
+        <tbody id="pBody">${store.prestations.map((p) => `<tr data-p="${p.id}">
+          <td><input data-k="libelle" value="${esc(p.libelle)}"></td>
+          <td><input data-k="detail" value="${esc(p.detail)}"></td>
+          <td><select data-k="unite">${unitOptions(p.unite)}</select></td>
+          <td><input data-k="pu" class="num" type="number" step="1" value="${esc(p.pu)}"></td>
+          <td><button class="icon-btn" data-del="${p.id}" title="Supprimer">×</button></td></tr>`).join("") || `<tr><td colspan="5" class="empty">Catalogue vide.</td></tr>`}</tbody>
+      </table></div>`;
+    $("#pAdd").addEventListener("click", () => { store.prestations.push({ id: uid(), libelle: "Nouvelle prestation", detail: "", unite: "forfait", pu: 0 }); save(true); renderPrestations(); });
+    $("#pBody").addEventListener("input", (ev) => {
+      const tr = ev.target.closest("[data-p]"); const p = store.prestations.find((x) => x.id === tr.dataset.p);
+      const k = ev.target.dataset.k; p[k] = k === "pu" ? num(ev.target.value) : ev.target.value; save();
+    });
+    $$("[data-del]").forEach((b) => b.addEventListener("click", () => { store.prestations = store.prestations.filter((p) => p.id !== b.dataset.del); save(true); renderPrestations(); }));
+  }
+
+  /* =================== Réglages =================== */
+  function renderSettings() {
+    const e = store.emetteur;
+    const f = (id, label, val, opts) => `<div><label for="s_${id}">${label}</label>${opts && opts.area ? `<textarea id="s_${id}" data-s="${id}" placeholder="${esc(opts.ph || "")}">${esc(val)}</textarea>` : `<input id="s_${id}" data-s="${id}" ${opts && opts.type ? `type="${opts.type}" step="any"` : ""} value="${esc(val)}" placeholder="${esc((opts && opts.ph) || "")}">`}${opts && opts.hint ? `<div class="hint">${opts.hint}</div>` : ""}</div>`;
+    app.innerHTML = `
+      <div class="page-head"><h2>Réglages</h2><div class="spacer"></div><span class="hint">Enregistrement automatique</span></div>
+      <div class="grid2" id="settingsForm">
+        <div style="display:flex; flex-direction:column; gap:18px">
+          <div class="panel"><div class="panel-head">Mon entreprise (émetteur)</div><div class="panel-body">
+            <div><label>Logo</label><div class="field-logo"><img id="s_logoPrev" src="${esc(e.logo || DEFAULT_LOGO)}" alt=""><input type="file" id="s_logo" accept="image/*"><button class="btn btn-sm" id="s_logoReset" type="button">Par défaut</button></div></div>
+            ${f("nom", "Nom (avec la mention « EI »)", e.nom, { hint: "Obligatoire pour une entreprise individuelle : nom et prénom suivis de « EI » ou « Entrepreneur individuel »." })}
+            ${f("tagline", "Nom commercial / sous-titre", e.tagline)}
+            ${f("adresse", "Adresse", e.adresse, { area: true })}
+            <div class="row2">${f("siret", "SIRET", e.siret, { ph: "14 chiffres" })}${f("tvaIntra", "N° TVA intracom. (si assujetti)", e.tvaIntra)}</div>
+            <div class="row2">${f("email", "E-mail", e.email)}${f("tel", "Téléphone", e.tel)}</div>
+            ${f("site", "Site web", e.site)}
+            ${f("assurance", "Assurance RC Pro (optionnel)", e.assurance, { ph: "Assureur, n° de contrat, zone couverte" })}
+          </div></div>
+          <div class="panel"><div class="panel-head">Coordonnées bancaires</div><div class="panel-body">
+            ${f("iban", "IBAN", e.iban)}
+            <div class="row2">${f("bic", "BIC", e.bic)}${f("banque", "Banque", e.banque)}</div>
+          </div></div>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:18px">
+          <div class="panel"><div class="panel-head">Facturation par défaut</div><div class="panel-body">
+            <div class="row2">
+              <div><label for="s_regime">Régime de TVA</label><select id="s_regime" data-s="regime"><option value="franchise" ${e.regime === "franchise" ? "selected" : ""}>Franchise en base (art. 293 B)</option><option value="tva" ${e.regime === "tva" ? "selected" : ""}>Assujetti à la TVA</option></select></div>
+              ${f("tauxTva", "Taux de TVA (%)", e.tauxTva, { type: "number" })}
+            </div>
+            <div class="row2">${f("delaiJours", "Délai de paiement (jours)", e.delaiJours, { type: "number" })}${f("validiteDevis", "Validité des devis (jours)", e.validiteDevis, { type: "number" })}</div>
+            <div class="row2">
+              <div><label for="s_natureOperation">Nature de l'opération (par défaut)</label><select id="s_natureOperation" data-s="natureOperation">${natureOptions(e.natureOperation)}</select><div class="hint">Mention imprimée sous l'objet. Modifiable document par document.</div></div>
+              ${f("acomptePct", "Acompte à la signature du devis (%)", e.acomptePct, { type: "number", hint: "0 = pas d'acompte. Modifiable devis par devis." })}
+            </div>
+            ${f("naturesPerso", "Natures de l'opération personnalisées", e.naturesPerso || "", { area: true, ph: "Une par ligne, ex. :\nPrestation de services — développement web", hint: "S'ajoutent aux 3 choix légaux (prestation de services, livraison de biens, mixte) dans les listes déroulantes." })}
+            ${f("conditions", "Conditions de règlement", e.conditions, { area: true })}
+            ${f("mentions", "Mentions supplémentaires (bas de page)", e.mentions, { area: true, hint: "Les mentions légales (TVA, pénalités, indemnité de 40 €, EI, SIRET) sont ajoutées automatiquement." })}
+          </div></div>
+          <div class="panel"><div class="panel-head">Seuils suivis au tableau de bord</div><div class="panel-body">
+            <div class="row2">${f("plafondCA", "Plafond CA micro (€)", e.plafondCA, { type: "number" })}${f("seuilTva", "Seuil franchise TVA (€)", e.seuilTva, { type: "number" })}</div>
+            <div class="hint">Valeurs indicatives pour les prestations de services : vérifiez les montants en vigueur.</div>
+          </div></div>
+          <div class="panel"><div class="panel-head">Suivi du temps</div><div class="panel-body">
+            <div class="hint">${EMBEDDED ? "Reprendre les coordonnées saisies dans les anciens réglages de facturation (version 1.0)." : "Reprendre les coordonnées saisies dans les réglages de DG-Dev Gestion (fichier <code>%APPDATA%\\SuiviTemps\\suivitemps.db</code>)."}</div>
+            <button class="btn" id="s_fromTT" type="button" style="align-self:flex-start">⏱ Reprendre les coordonnées</button>
+          </div></div>
+          <div class="panel"><div class="panel-head">Sauvegarde &amp; archives</div><div class="panel-body">
+            ${EMBEDDED ? `
+            <div class="hint">Clients, devis, factures et avoirs sont enregistrés dans la base de DG-Dev Gestion, avec le suivi du temps. Une copie de cette base est faite <b>automatiquement chaque jour</b> au démarrage (30 dernières gardées) et chaque document émis est <b>archivé en PDF</b>, dans <code>Documents\\DG-Dev Gestion</code>.</div>
+            <div class="hint" id="s_bkInfo">…</div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap">
+              <button class="btn btn-primary" id="s_bkNow" type="button">💾 Sauvegarder maintenant</button>
+              <button class="btn" id="s_bkOpen" type="button">📂 Dossier des sauvegardes</button>
+              <button class="btn" id="s_arOpen" type="button">📂 Archives PDF</button>
+            </div>
+            <div class="hint">Pour restaurer la base entière : DG-Dev Gestion › Réglages › Restaurer, en choisissant un fichier <code>suivitemps-….db</code>. Conseil : copiez de temps en temps ce dossier sur une clé USB ou un cloud.</div>
+            <div class="hint" style="margin-top:6px">Export de la facturation seule (JSON), lisible aussi par la version navigateur :</div>` : `
+            <div class="hint">Les données sont enregistrées dans ce navigateur uniquement. Exportez-les régulièrement (et avant de vider le cache du navigateur). ${store.lastBackup ? "Dernière sauvegarde : " + frDate(store.lastBackup) + "." : ""}</div>`}
+            <div style="display:flex; gap:8px; flex-wrap:wrap">
+              <button class="btn ${EMBEDDED ? "" : "btn-primary"}" id="s_export" type="button">⬇ Exporter (JSON)</button>
+              <label class="btn" style="margin:0; color:var(--ink)">⬆ Restaurer un export…<input type="file" id="s_import" accept=".json,application/json" hidden></label>
+            </div>
+          </div></div>
+        </div>
+      </div>`;
+    const root = $("#settingsForm");
+    growAll(root);
+    root.addEventListener("input", (ev) => {
+      const k = ev.target.dataset.s; if (!k) return;
+      if (ev.target.tagName === "TEXTAREA") autoGrow(ev.target);
+      e[k] = ev.target.type === "number" ? num(ev.target.value) : ev.target.value;
+      save();
+    });
+    root.addEventListener("change", (ev) => {
+      const k = ev.target.dataset.s;
+      if (k && ev.target.tagName === "SELECT") { e[k] = ev.target.value; save(true); }
+      if (k === "naturesPerso") { $("#s_natureOperation").innerHTML = natureOptions(e.natureOperation); save(true); }
+    });
+    $("#s_logo").addEventListener("change", function () {
+      const file = this.files[0]; if (!file) return;
+      resizeImage(file, 480).then((url) => { e.logo = url; save(true); $("#s_logoPrev").src = url; toast("Logo mis à jour"); });
+    });
+    $("#s_logoReset").addEventListener("click", () => { e.logo = ""; save(true); $("#s_logoPrev").src = DEFAULT_LOGO; });
+    $("#s_export").addEventListener("click", () => {
+      saveText("facturation-dg-dev-" + todayISO() + ".json", JSON.stringify(store, null, 2), "application/json", "Sauvegarde JSON (*.json)|*.json")
+        .then((path) => { if (!path) return; store.lastBackup = new Date().toISOString(); save(true); renderSettings(); })
+        .catch((err) => alert("Export impossible : " + err.message));
+    });
+    if (EMBEDDED) {
+      const info = () => rpc("backupInfo").then((b) => {
+        $("#s_bkInfo").innerHTML = "Dernière sauvegarde de la base : <b>" + (b.last ? frDate(b.last.slice(0, 10)) + " à " + b.last.slice(11, 16) : "aucune") + "</b> — <code>" + esc(b.backupDir) + "</code>";
+      }).catch(() => { $("#s_bkInfo").textContent = ""; });
+      info();
+      $("#s_bkNow").addEventListener("click", () => { save(true); rpc("backupNow").then(() => { toast("Base sauvegardée"); info(); }).catch((err) => alert("Sauvegarde impossible : " + err.message)); });
+      $("#s_bkOpen").addEventListener("click", () => rpc("openFolder", { kind: "backups" }));
+      $("#s_arOpen").addEventListener("click", () => rpc("openFolder", { kind: "archives" }));
+    }
+    $("#s_import").addEventListener("change", function () {
+      const file = this.files[0]; if (!file) return;
+      file.text().then((txt) => {
+        const d = JSON.parse(txt);
+        if (!d || !Array.isArray(d.docs) || !d.emetteur) throw new Error("fichier non reconnu");
+        if (!confirm("Remplacer toutes les données actuelles par cette sauvegarde (" + d.docs.length + " documents, " + (d.clients || []).length + " clients) ?")) return;
+        store = normalize(d); save(true); toast("Sauvegarde restaurée"); go("#/tableau-de-bord");
+      }).catch((err) => alert("Restauration impossible : " + err.message));
+    });
+    $("#s_fromTT").addEventListener("click", () => pickTT().then((tt) => {
+      const s = tt.settings, map = { company: "nom", company_tagline: "tagline", company_address: "adresse", company_siret: "siret", company_vat: "tvaIntra", company_email: "email", company_phone: "tel", company_website: "site", company_iban: "iban", company_bic: "bic", company_insurance: "assurance", company_payment_days: "delaiJours" };
+      const changes = Object.keys(map).filter((k) => s[k] && String(s[k]).trim() && String(s[k]).trim() !== String(e[map[k]] || "").trim());
+      if (!changes.length) { toast("Rien de nouveau dans DG-Dev Gestion"); return; }
+      if (!confirm("Remplacer ces champs par les valeurs de DG-Dev Gestion ?\n\n" + changes.map((k) => "• " + map[k] + " : " + String(s[k]).replace(/\r?\n/g, ", ")).join("\n"))) return;
+      changes.forEach((k) => { const v = String(s[k]).replace(/\r\n/g, "\n").trim(); e[map[k]] = map[k] === "delaiJours" ? num(v) : v; });
+      if (s.company_vat_rate !== undefined) { const r = num(s.company_vat_rate); e.regime = r > 0 ? "tva" : "franchise"; if (r > 0) e.tauxTva = r; }
+      save(true); renderSettings(); toast("Coordonnées reprises depuis DG-Dev Gestion");
+    }).catch(() => {}));
+  }
+
+  function resizeImage(file, max) {
+    return new Promise((resolve, reject) => {
+      const img = new Image(), r = new FileReader();
+      r.onload = () => { img.src = r.result; };
+      r.onerror = reject;
+      img.onload = () => {
+        const k = Math.min(1, max / Math.max(img.width, img.height));
+        const cv = document.createElement("canvas"); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+        cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+        resolve(cv.toDataURL("image/png"));
+      };
+      r.readAsDataURL(file);
+    });
+  }
+
+  /* =================== Fenêtres modales =================== */
+  function openModal(title, bodyHTML, footHTML) {
+    $("#modalRoot").innerHTML = `<div class="modal-back"><div class="modal" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+      <div class="panel-head">${esc(title)}<span class="spacer"></span><button class="btn btn-sm" data-close>✕</button></div>
+      <div class="panel-body" id="modalBody">${bodyHTML}</div>
+      <div class="modal-foot" id="modalFoot">${footHTML || ""}</div></div></div>`;
+    const back = $(".modal-back");
+    back.addEventListener("mousedown", (ev) => { if (ev.target === back) closeModal(); });
+    $$("[data-close]", back).forEach((b) => b.addEventListener("click", closeModal));
+    return back;
+  }
+  function closeModal() {
+    $("#modalRoot").innerHTML = "";
+    // Facture vide créée par « Facturer des heures » puis import annulé : on la retire.
+    if (autoDraft) {
+      const d = getDoc(autoDraft); autoDraft = null;
+      if (d && d.statut === "brouillon" && !d.lignes.length) {
+        store.docs = store.docs.filter((x) => x !== d); save(true);
+        if (location.hash === "#/doc/" + d.id) go("#/tableau-de-bord");
+      }
+    }
+  }
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeModal(); });
+
+  function openClientModal(c, onSave) {
+    const m = openModal(c ? "Modifier le client" : "Nouveau client", clientFormHTML(c), `<button class="btn" data-close>Annuler</button><button class="btn btn-primary" id="mcSave">Enregistrer</button>`);
+    $$("[data-close]", m).forEach((b) => b.addEventListener("click", closeModal));
+    growAll(m);
+    $("#mcSave").addEventListener("click", () => {
+      const obj = readClientForm(m, c || { id: uid() });
+      if (!obj.nom) { alert("Le nom du client est obligatoire."); return; }
+      if (!c) store.clients.push(obj);
+      save(true); closeModal(); onSave(obj);
+    });
+    $("#c_nom").focus();
+  }
+
+  /* =================== DG-Dev Gestion =================== */
+  let TT = null; // base chargée pour cette session : { file, projects, tasks, sessions, settings }
+
+  function parseUtc(s) {
+    if (!s) return null;
+    s = String(s).trim().replace(" ", "T");
+    return new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : s + "Z");
+  }
+
+  function loadTTFile(file) {
+    return file.arrayBuffer().then((buf) => {
+      const db = new SQLiteReader(buf);
+      if (!db.hasTable("projects") || !db.hasTable("sessions")) throw new Error("Ce fichier n'est pas une base de DG-Dev Gestion.");
+      const settings = {};
+      if (db.hasTable("settings")) db.all("settings").forEach((r) => { settings[r.key] = r.value; });
+      TT = {
+        file: file.name, loadedAt: new Date(),
+        projects: db.all("projects"),
+        tasks: db.hasTable("tasks") ? db.all("tasks") : [],
+        sessions: db.all("sessions").map((s) => Object.assign(s, { start: parseUtc(s.start_utc), end: parseUtc(s.end_utc) })),
+        settings
+      };
+      return TT;
+    });
+  }
+
+  /* Mode intégré : DG-Dev Gestion envoie ses projets, tâches, sessions et réglages. */
+  function loadTTFromHost() {
+    return rpc("getTimeData").then((d) => {
+      TT = {
+        file: "DG-Dev Gestion", loadedAt: new Date(),
+        projects: d.projects || [], tasks: d.tasks || [],
+        sessions: (d.sessions || []).map((s) => Object.assign(s, { start: parseUtc(s.start_utc), end: parseUtc(s.end_utc) })),
+        settings: d.settings || {}, logo: d.logo || ""
+      };
+      return TT;
+    });
+  }
+
+  /* Demande le fichier .db (ou réutilise celui déjà chargé). En mode intégré : lecture directe. */
+  function pickTT(force) {
+    if (EMBEDDED) return loadTTFromHost();
+    if (TT && !force) return Promise.resolve(TT);
+    return new Promise((resolve, reject) => {
+      const m = openModal("Ouvrir la base de DG-Dev Gestion", ttPickerHTML(), `<button class="btn" data-close>Annuler</button>`);
+      $$("[data-close]", m).forEach((b) => b.addEventListener("click", () => reject(new Error("annulé"))));
+      bindTTPicker(m, () => { closeModal(); resolve(TT); });
+    });
+  }
+  function ttPickerHTML() {
+    return `<div class="notice">Sélectionnez le fichier <b>suivitemps.db</b> de DG-Dev Gestion. Il se trouve dans :<br><code>%APPDATA%\\SuiviTemps\\suivitemps.db</code><br>
+      <span class="hint">Astuce : dans la fenêtre d'ouverture, collez <code>%APPDATA%\\SuiviTemps</code> dans la barre d'adresse puis Entrée.</span></div>
+      <div><input type="file" id="ttFile" accept=".db,.sqlite,application/octet-stream"></div>
+      <div class="hint">Lecture seule : DG-Dev Gestion n'est jamais modifié. Les sessions importées sont mémorisées ici pour ne pas être facturées deux fois.</div>
+      <div id="ttErr"></div>`;
+  }
+  function bindTTPicker(root, onOk) {
+    $("#ttFile", root).addEventListener("change", function () {
+      const file = this.files[0]; if (!file) return;
+      loadTTFile(file).then(onOk).catch((err) => { $("#ttErr", root).innerHTML = `<div class="notice err">${esc(err.message)}</div>`; });
+    });
+  }
+
+  function openImportModal(doc, fresh) {
+    // Mode intégré : les heures sont relues à chaque ouverture (le suivi continue pendant ce temps).
+    if (EMBEDDED && !fresh) {
+      loadTTFromHost()
+        .then(() => openImportModal(doc, true))
+        .catch((e) => toast("⚠ Lecture de DG-Dev Gestion impossible : " + e.message, 5000));
+      return;
+    }
+    if (!TT) {
+      const m = openModal("Importer des heures suivies", ttPickerHTML(), `<button class="btn" data-close>Annuler</button>`);
+      bindTTPicker(m, () => openImportModal(doc));
+      return;
+    }
+    const reserved = reservedSessions(doc.id);
+    const rateOf = (p) => num(p.hourly_rate);
+    const opt = { projectId: "", du: "", au: "", group: "tache", includeBilled: false };
+    const projStats = TT.projects.map((p) => {
+      const ss = TT.sessions.filter((s) => s.project_id === p.id && s.end && s.invoice_id == null && !reserved.has(s.id) && !(doc.sessions || []).includes(s.id));
+      return { p, n: ss.length, h: ss.reduce((a, s) => a + (s.end - s.start) / 36e5, 0) };
+    }).sort((a, b) => b.h - a.h);
+    const cur = clientOf(doc);
+    const wanted = importProject != null && projStats.find((x) => x.p.id === importProject);
+    importProject = null;
+    const guess = wanted || projStats.find((x) => cur && (x.p.client_name || "").trim().toLowerCase() === cur.nom.trim().toLowerCase() && x.n) || projStats.find((x) => x.n) || projStats[0];
+    opt.projectId = guess ? guess.p.id : "";
+
+    const body = `
+      <div class="notice">${EMBEDDED ? "Heures suivies (lues" : "Base : <b>" + esc(TT.file) + "</b> (chargée"} à ${TT.loadedAt.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}) — <a href="#" id="ttReload">recharger</a></div>
+      <div><label for="ttProj">Projet</label><select id="ttProj">${projStats.map((x) => `<option value="${x.p.id}" ${x.p.id === opt.projectId ? "selected" : ""}>${esc(x.p.name)}${x.p.client_name ? " — " + esc(x.p.client_name) : ""} · ${x.n ? fmtHours(x.h) + " à facturer" : "rien à facturer"}</option>`).join("")}</select></div>
+      <div class="row3">
+        <div><label for="ttDu">Du</label><input id="ttDu" type="date"></div>
+        <div><label for="ttAu">Au</label><input id="ttAu" type="date"></div>
+        <div><label for="ttGroup">Regrouper</label><select id="ttGroup"><option value="tache">Une ligne par tâche</option><option value="unique">Une seule ligne</option><option value="jour">Une ligne par jour</option><option value="mois">Une ligne par mois</option></select></div>
+      </div>
+      <label class="check"><input type="checkbox" id="ttBilled"> Inclure les sessions déjà facturées (ici ou dans l’ancienne facturation), par exemple pour refacturer après un avoir</label>
+      <div id="ttPreview"></div>`;
+    const m = openModal("Importer des heures suivies", body, `<button class="btn" data-close>Annuler</button><button class="btn btn-primary" id="ttAdd" disabled>Ajouter</button>`);
+    $("#ttReload", m).addEventListener("click", (ev) => { ev.preventDefault(); TT = null; openImportModal(doc); });
+
+    const available = () => TT.sessions.filter((s) => s.project_id === +opt.projectId && s.end && (opt.includeBilled || (s.invoice_id == null && !reserved.has(s.id))) && !(doc.sessions || []).includes(s.id));
+    const setRange = () => {
+      const ss = available();
+      opt.du = ss.length ? isoLocal(new Date(Math.min(...ss.map((s) => s.start)))) : "";
+      opt.au = ss.length ? isoLocal(new Date(Math.max(...ss.map((s) => s.start)))) : "";
+      $("#ttDu", m).value = opt.du; $("#ttAu", m).value = opt.au;
+    };
+    let built = null;
+    const refresh = () => {
+      const p = TT.projects.find((x) => x.id === +opt.projectId);
+      const ss = available().filter((s) => { const d = isoLocal(s.start); return (!opt.du || d >= opt.du) && (!opt.au || d <= opt.au); });
+      built = p ? buildLines(p, ss, opt.group) : null;
+      const prev = $("#ttPreview", m), add = $("#ttAdd", m);
+      if (!p || !ss.length) { prev.innerHTML = `<div class="empty">Aucune session à facturer sur cette période.</div>`; add.disabled = true; add.textContent = "Ajouter"; return; }
+      const real = ss.reduce((a, s) => a + (s.end - s.start) / 36e5, 0);
+      const billed = built.lines.reduce((a, l) => a + l.qte, 0);
+      prev.innerHTML = `
+        ${!rateOf(p) ? `<div class="notice warn">Ce projet n'a pas de taux horaire dans DG-Dev Gestion : le prix unitaire sera à saisir.</div>` : ""}
+        <table class="table"><thead><tr><th>Ligne</th><th class="r">Heures</th><th class="r">Montant</th></tr></thead><tbody>
+        ${built.lines.map((l) => `<tr><td>${esc(l.desc)}<div class="sub">${esc(l.detail)}</div></td><td class="r num">${fmtQte(l.qte)} h</td><td class="r num">${euro(lineAmount(l))}</td></tr>`).join("")}
+        </tbody></table>
+        <div class="hint">${ss.length} session(s) · ${fmtHours(real)} réelles → ${fmtQte(billed)} h facturées${num(p.rounding_minutes) ? " (arrondi de chaque ligne aux " + p.rounding_minutes + " min supérieures, comme le suivi du temps)" : ""}.</div>`;
+      add.disabled = false; add.textContent = "Ajouter " + built.lines.length + " ligne(s)";
+    };
+    setRange(); refresh();
+    $("#ttProj", m).addEventListener("change", (ev) => { opt.projectId = ev.target.value; setRange(); refresh(); });
+    $("#ttDu", m).addEventListener("change", (ev) => { opt.du = ev.target.value; refresh(); });
+    $("#ttAu", m).addEventListener("change", (ev) => { opt.au = ev.target.value; refresh(); });
+    $("#ttGroup", m).addEventListener("change", (ev) => { opt.group = ev.target.value; refresh(); });
+    $("#ttBilled", m).addEventListener("change", (ev) => { opt.includeBilled = ev.target.checked; setRange(); refresh(); });
+    $("#ttAdd", m).addEventListener("click", () => {
+      if (!built) return;
+      const p = built.project;
+      doc.lignes = doc.lignes.filter((l) => l.desc.trim() || lineAmount(l) !== 0);
+      built.lines.forEach((l) => doc.lignes.push(Object.assign({ id: uid() }, l)));
+      doc.sessions = (doc.sessions || []).concat(built.sessionIds);
+      if (!doc.clientId) doc.clientId = clientFromProject(p).id;
+      if (!doc.objet) doc.objet = p.name;
+      if (!doc.periodeDu || built.from < doc.periodeDu) doc.periodeDu = built.from;
+      if (!doc.periodeAu || built.to > doc.periodeAu) doc.periodeAu = built.to;
+      save(true); closeModal();
+      if (location.hash !== "#/doc/" + doc.id) go("#/doc/" + doc.id); else renderEditor(doc);
+      toast(built.lines.length + " ligne(s) importée(s)");
+    });
+  }
+
+  /* Regroupe les sessions en lignes de facture, avec l'arrondi du projet. */
+  function buildLines(p, sessions, group) {
+    const taskName = (id) => { const t = TT.tasks.find((x) => x.id === id); return t ? t.name : ""; };
+    const groups = new Map();
+    sessions.slice().sort((a, b) => a.start - b.start).forEach((s) => {
+      let key, label;
+      if (group === "tache") { key = s.task_id || 0; label = taskName(s.task_id) || (sessions.some((x) => x.task_id) ? "Autres travaux" : "Développement"); }
+      else if (group === "jour") { key = isoLocal(s.start); label = "Travaux du " + frDate(key); }
+      else if (group === "mois") { key = isoLocal(s.start).slice(0, 7); label = "Travaux de " + MONTHS[s.start.getMonth()].toLowerCase() + " " + s.start.getFullYear(); }
+      else { key = "all"; label = "Développement"; }
+      if (!groups.has(key)) groups.set(key, { label, ss: [] });
+      groups.get(key).ss.push(s);
+    });
+    const rnd = num(p.rounding_minutes);
+    const lines = [...groups.values()].map((g) => {
+      const secs = g.ss.reduce((a, s) => a + Math.max(0, (s.end - s.start) / 1000), 0);
+      const hours = rnd > 0 ? Math.ceil(secs / (rnd * 60) - 1e-9) * rnd / 60 : Math.round(secs / 36) / 100;
+      const from = isoLocal(g.ss[0].start), to = isoLocal(g.ss[g.ss.length - 1].start);
+      const notes = [...new Set(g.ss.map((s) => (s.note || "").trim()).filter(Boolean))].slice(0, 6);
+      const detail = [
+        from === to ? "Le " + frDate(from) : "Du " + frDate(from) + " au " + frDate(to),
+        notes.length ? notes.join(" ; ") : ""
+      ].filter(Boolean).join("\n");
+      // tt : données internes (rapport d'heures), jamais imprimées sur le document.
+      return { desc: p.name + " — " + g.label, detail, qte: round2(hours), unite: "h", pu: num(p.hourly_rate),
+        tt: { projet: p.name, sessions: g.ss.length, reel: round2(secs / 3600) } };
+    });
+    const all = sessions.map((s) => isoLocal(s.start)).sort();
+    return { project: p, lines, sessionIds: sessions.map((s) => s.id), from: all[0], to: all[all.length - 1] };
+  }
+
+  /* Retrouve (ou crée) la fiche client correspondant au client d'un projet. */
+  function clientFromProject(p) {
+    const name = (p.client_name || p.name || "").trim();
+    let c = store.clients.find((x) => x.nom.trim().toLowerCase() === name.toLowerCase());
+    if (c) return c;
+    c = {
+      id: uid(), nom: name, type: "pro", contact: "",
+      adresse: String(p.client_address || "").replace(/\r\n/g, "\n").trim(),
+      siren: p.client_siret || "", tva: p.client_vat || "", email: p.client_email || "", tel: "", notes: "Créé depuis DG-Dev Gestion (projet « " + p.name + " »)."
+    };
+    store.clients.push(c); save(true);
+    toast("Fiche client « " + name + " » créée");
+    return c;
+  }
+
+  /* =================== Démarrage =================== */
+  document.addEventListener("input", (ev) => { if (ev.target.tagName === "TEXTAREA") autoGrow(ev.target); });
+  /* Facture créée depuis le bouton « Facturer les heures… » de DG-Dev Gestion. */
+  function billProject(projectId) {
+    const d = newDoc("facture");
+    d.lignes = [];
+    save(true);
+    importProject = projectId;
+    pendingImport = d.id;
+    go("#/doc/" + d.id);
+  }
+
+  /* Premier lancement intégré : l'émetteur reprend les coordonnées déjà saisies dans DG-Dev Gestion. */
+  function firstRunFromTT(tt) {
+    const s = tt.settings, e = store.emetteur;
+    const map = {
+      company: "nom", company_tagline: "tagline", company_address: "adresse", company_siret: "siret",
+      company_vat: "tvaIntra", company_email: "email", company_phone: "tel", company_website: "site",
+      company_iban: "iban", company_bic: "bic", company_insurance: "assurance"
+    };
+    Object.keys(map).forEach((k) => {
+      const v = String(s[k] || "").replace(/\r\n/g, "\n").trim();
+      if (v) e[map[k]] = v;
+    });
+    if (num(s.company_payment_days) > 0) e.delaiJours = num(s.company_payment_days);
+    if (String(s.company_vat_rate || "").trim() !== "") {
+      const r = num(s.company_vat_rate);
+      e.regime = r > 0 ? "tva" : "franchise";
+      if (r > 0) e.tauxTva = r;
+    }
+    if (tt.logo) e.logo = tt.logo;
+  }
+
+  if (EMBEDDED) {
+    let queued = [];
+    /* Appelé par la fenêtre : flush() à la fermeture (doit rester synchrone), billProject() par le bouton du récap. */
+    window.DGBilling = {
+      flush() {
+        if (!storeReady) return null;
+        clearTimeout(saveTimer);
+        saveTimer = null;
+        return hostPayload();
+      },
+      billProject(id) { if (storeReady) billProject(id); else queued.push(id); }
+    };
+    app.innerHTML = `<div class="empty">Chargement…</div>`;
+    rpc("loadStore")
+      .then((json) => {
+        if (json) { store = normalize(JSON.parse(json)); storeReady = true; return null; }
+        store = defaults();
+        storeReady = true;
+        return loadTTFromHost().then(firstRunFromTT).catch(() => null).then(() => save(true));
+      })
+      .then(() => {
+        route();
+        queued.forEach(billProject);
+        queued = [];
+      })
+      .catch((e) => {
+        app.innerHTML = `<div class="notice err">Impossible de lire les données de facturation : ${esc(e.message)}</div>`;
+      });
+  } else route();
+})();

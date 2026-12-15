@@ -42,6 +42,9 @@ public partial class MainWindow : Window
             ThemeManager.Apply(ThemeManager.Theme.Light);
 
         _repo.CloseDanglingSessions(); // referme les sessions laissées ouvertes (crash / fermeture)
+
+        // Copie quotidienne de la base (temps + facturation) dans Documents\DG-Dev Gestion\Sauvegardes.
+        _ = Task.Run(() => BackupService.DailyBackup(_repo));
         ProjectsList.ItemsSource = _projects;
 
         _auto.StatusChanged += OnAutoStatus;
@@ -192,7 +195,6 @@ public partial class MainWindow : Window
             BtnExportProjectSessions.IsEnabled = false;
             BtnHistory.IsEnabled = false;
             BtnInvoice.IsEnabled = false;
-            BtnInvoices.Content = "Factures émises…";
             return;
         }
 
@@ -242,7 +244,7 @@ public partial class MainWindow : Window
             BudgetAmountPct.Text = (ratio * 100).ToString("0", fr) + " %" + note;
         }
 
-        // Facturation : temps déjà facturé (session sur une facture émise) vs temps à facturer,
+        // Facturation : temps déjà repris sur une facture (émise ou en brouillon) vs temps à facturer,
         // pour ce projet sur la période affichée (temps réel, sessions terminées).
         var (billFrom, billTo) = CurrentPeriod();
         double billedSec = 0, toBillSec = 0;
@@ -251,7 +253,7 @@ public partial class MainWindow : Window
         {
             if (s.IsRunning) continue;
             var secs = s.DurationSeconds(nowUtc);
-            if (s.InvoiceId is null) toBillSec += secs;
+            if (s.BillingDoc is null) toBillSec += secs;
             else billedSec += secs;
         }
         double billTotalSec = billedSec + toBillSec;
@@ -274,12 +276,6 @@ public partial class MainWindow : Window
         BtnExportProjectSessions.IsEnabled = true;
         BtnHistory.IsEnabled = true;
         BtnInvoice.IsEnabled = true;
-
-        // Compteur de factures émises pour ce projet.
-        int invoiceCount = _repo.GetInvoices(life.Id).Count;
-        BtnInvoices.Content = invoiceCount > 0
-            ? $"Factures émises… ({invoiceCount})"
-            : "Factures émises…";
     }
 
     private void UpdateButtonsState()
@@ -630,145 +626,33 @@ public partial class MainWindow : Window
         ReloadProjects();
     }
 
-    // ---------------- Facture PDF ----------------
+    // ---------------- Facturation (devis, factures, avoirs) ----------------
 
+    private BillingWindow? _billing;
+
+    private void BtnBilling_Click(object sender, RoutedEventArgs e) => OpenBilling(null);
+
+    /// <summary>« Facturer les heures » : ouvre la facturation sur l'import des heures du projet choisi.</summary>
     private void BtnInvoice_Click(object sender, RoutedEventArgs e)
     {
-        var p = Selected;
-        if (p is null) { Info("Sélectionne d'abord un projet."); return; }
-        var rp = _recapProjects.FirstOrDefault(x => x.Id == p.Id) ?? p;
+        if (Selected is { } p) OpenBilling(p.Id);
+    }
 
-        var (from, to) = CurrentPeriod();
-        var lines = BuildInvoiceLines(rp, from, to);
-        if (lines.Count == 0)
+    private void OpenBilling(int? projectId)
+    {
+        if (_billing is null)
         {
-            Info("Aucune heure à facturer sur cette période (temps déjà facturé, " +
-                 "sessions encore en cours ou période vide).");
-            return;
+            _billing = new BillingWindow(_repo);
+            _billing.BillingSaved += () => Dispatcher.BeginInvoke(UpdateRecapPanel);
+            _billing.Closed += (_, _) => { _billing = null; UpdateRecapPanel(); };
+            _billing.Show();
         }
-
-        var issuer = new InvoiceService.Issuer(
-            Name: _repo.GetSetting(SettingKeys.Company),
-            Address: _repo.GetSetting(SettingKeys.CompanyAddress),
-            Siret: _repo.GetSetting(SettingKeys.CompanySiret),
-            Vat: _repo.GetSetting(SettingKeys.CompanyVat),
-            Email: _repo.GetSetting(SettingKeys.CompanyEmail),
-            Phone: _repo.GetSetting(SettingKeys.CompanyPhone),
-            Iban: _repo.GetSetting(SettingKeys.CompanyIban),
-            Bic: _repo.GetSetting(SettingKeys.CompanyBic),
-            LogoPath: _repo.GetSetting(SettingKeys.CompanyLogo),
-            Country: _repo.GetSetting(SettingKeys.CompanyCountry),
-            PaymentDays: int.TryParse(_repo.GetSetting(SettingKeys.CompanyPaymentDays), out var pd) && pd >= 0 ? pd : 30,
-            Tagline: _repo.GetSetting(SettingKeys.CompanyTagline),
-            Website: _repo.GetSetting(SettingKeys.CompanyWebsite),
-            LegalForm: _repo.GetSetting(SettingKeys.CompanyLegalForm),
-            Capital: _repo.GetSetting(SettingKeys.CompanyCapital),
-            Rcs: _repo.GetSetting(SettingKeys.CompanyRcs),
-            Insurance: _repo.GetSetting(SettingKeys.CompanyInsurance),
-            VatRate: ParseVatRate(_repo.GetSetting(SettingKeys.CompanyVatRate)));
-
-        // Période de réalisation à proposer dans le dialogue :
-        // « Toute la période » (from/to nuls) → de la 1re session (création) à aujourd'hui ;
-        // sinon la plage sélectionnée. Les dates restent modifiables dans l'aperçu.
-        DateTime? realFrom = from, realTo = to;
-        if (from is null && to is null)
+        else
         {
-            realTo = DateTime.UtcNow;
-            realFrom = _repo.GetProjectFirstSessionStartUtc(rp.Id) ?? realTo;
+            if (_billing.WindowState == WindowState.Minimized) _billing.WindowState = WindowState.Normal;
+            _billing.Activate();
         }
-
-        var data = new InvoiceService.Data(rp, PeriodLabel(), from, to, rp.RoundingMinutes, lines)
-            with { RealizedFromUtc = realFrom, RealizedToUtc = realTo };
-        var fileName = $"facture_{Slug(p.Name)}_{DateTime.Now:yyyy-MM-dd}.pdf";
-
-        var preview = new InvoicePreviewDialog(_repo, data, issuer, fileName) { Owner = this };
-        if (preview.ShowDialog() == true)
-            ReloadProjects();   // du temps vient peut-être d'être marqué facturé
-    }
-
-    /// <summary>Taux de TVA par défaut (réglage, en %), virgule ou point. Non renseigné
-    /// ou illisible ⇒ 0 % (franchise en base de TVA) ; mettre 20 pour le taux normal.</summary>
-    internal static decimal ParseVatRate(string? raw)
-    {
-        var s = (raw ?? "").Trim().Replace(',', '.');
-        if (s.Length == 0) return 0m;
-        return decimal.TryParse(s, System.Globalization.NumberStyles.Number,
-                   System.Globalization.CultureInfo.InvariantCulture, out var r) && r >= 0m ? r : 0m;
-    }
-
-    private void BtnInvoices_Click(object sender, RoutedEventArgs e)
-    {
-        var p = Selected;
-        if (p is null) { Info("Sélectionne d'abord un projet."); return; }
-        var dlg = new InvoiceHistoryDialog(_repo, p) { Owner = this };
-        dlg.ShowDialog();
-        ReloadProjects();   // une annulation a pu re-libérer du temps
-    }
-
-    // Construit une ligne par sous-tâche (+ une ligne pour le temps sans sous-tâche) sur la période.
-    // Seul le temps NON ENCORE FACTURÉ et les sessions TERMINÉES sont pris en compte.
-    private List<InvoiceService.Line> BuildInvoiceLines(Project p, DateTime? from, DateTime? to)
-    {
-        var sessions = _repo.GetSessions(p.Id, from, to, uninvoicedOnly: true)
-                            .Where(s => !s.IsRunning);
-        var taskNames = _repo.GetTasks(p.Id).ToDictionary(t => t.Id, t => t.Name);
-        var vatRate = ParseVatRate(_repo.GetSetting(SettingKeys.CompanyVatRate));
-
-        // Secondes cumulées par sous-tâche (clé 0 = sans sous-tâche).
-        var byTask = new Dictionary<int, long>();
-        foreach (var s in sessions)
-        {
-            var key = s.TaskId ?? 0;
-            byTask.TryGetValue(key, out var secs);
-            byTask[key] = secs + s.DurationSeconds(DateTime.UtcNow);
-        }
-
-        var lines = new List<InvoiceService.Line>();
-        // Les sous-tâches d'abord (triées par nom), le temps sans sous-tâche en dernier.
-        foreach (var kv in byTask
-                     .Where(kv => kv.Key != 0)
-                     .OrderBy(kv => taskNames.TryGetValue(kv.Key, out var n) ? n : "", StringComparer.CurrentCultureIgnoreCase))
-        {
-            var name = taskNames.TryGetValue(kv.Key, out var n) ? n : "(sous-tâche supprimée)";
-            lines.Add(MakeLine($"{p.Name} › {name}", kv.Value, p, vatRate));
-        }
-        if (byTask.TryGetValue(0, out var noTaskSecs) && noTaskSecs > 0)
-        {
-            // S'il n'y a QUE du temps sans sous-tâche, on nomme simplement le projet.
-            var desc = lines.Count == 0 ? p.Name : $"{p.Name} — sans sous-tâche";
-            lines.Add(MakeLine(desc, noTaskSecs, p, vatRate));
-        }
-
-        return lines;
-    }
-
-    private static InvoiceService.Line MakeLine(string desc, long seconds, Project p, decimal vatRate)
-    {
-        double real = seconds / 3600.0;
-        double billed = RoundHours(seconds, p.RoundingMinutes);
-        return new InvoiceService.Line(desc, real, billed, p.HourlyRate, VatRate: vatRate);
-    }
-
-    // Même règle d'arrondi (au supérieur) que Project.BilledHours, appliquée par ligne.
-    private static double RoundHours(long seconds, int roundingMinutes)
-    {
-        if (roundingMinutes <= 0) return seconds / 3600.0;
-        double block = roundingMinutes * 60.0;
-        double units = Math.Ceiling(seconds / block);
-        return units * (roundingMinutes / 60.0);
-    }
-
-    private string PeriodLabel()
-    {
-        var tag = (PeriodBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "all";
-        var fr = CultureInfo.GetCultureInfo("fr-FR");
-        return tag switch
-        {
-            "month" => "Mois en cours",
-            "week" => "Semaine en cours",
-            "custom" => $"Du {DateFrom.SelectedDate?.ToString("dd/MM/yyyy", fr) ?? "…"} au {DateTo.SelectedDate?.ToString("dd/MM/yyyy", fr) ?? "…"}",
-            _ => "Toute la période"
-        };
+        if (projectId is not null) _billing.BillProject(projectId.Value);
     }
 
     // ---------------- Thème / réglages ----------------
@@ -838,6 +722,14 @@ public partial class MainWindow : Window
             Hide();
             return;
         }
+        // La facturation enregistre ses dernières modifications avant que l'appli ne se ferme.
+        if (_billing is not null)
+        {
+            e.Cancel = true;
+            _billing.Closed += (_, _) => { _reallyClose = true; Dispatcher.BeginInvoke(Close); };
+            _billing.Close();
+            return;
+        }
         SaveWindowSize();
         StopActive(reload: false);
         _hotkey?.Dispose();
@@ -854,5 +746,5 @@ public partial class MainWindow : Window
     }
 
     private void Info(string msg) =>
-        MessageBox.Show(msg, "Suivi du temps", MessageBoxButton.OK, MessageBoxImage.Information);
+        MessageBox.Show(msg, "DG-Dev Gestion", MessageBoxButton.OK, MessageBoxImage.Information);
 }

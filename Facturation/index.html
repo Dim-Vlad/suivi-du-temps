@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Facturation DG-Dev</title>
+<link rel="icon" href="assets/logo-dg-dev.png">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+<div class="toolbar no-print">
+  <h1><span class="logo-badge">DG</span> Facturation DG-Dev</h1>
+  <nav class="nav" id="nav">
+    <a href="#/tableau-de-bord" data-view="dashboard">Tableau de bord</a>
+    <a href="#/documents" data-view="docs">Factures &amp; devis</a>
+    <a href="#/clients" data-view="clients">Clients</a>
+    <a href="#/prestations" data-view="prestations">Prestations</a>
+    <a href="#/reglages" data-view="settings">Réglages</a>
+  </nav>
+  <div class="spacer"></div>
+  <button class="btn" id="btnNewDevis">＋ Devis</button>
+  <button class="btn btn-primary" id="btnNewFacture">＋ Facture</button>
+</div>
+
+<main id="app" class="page"></main>
+<div id="modalRoot"></div>
+
+<script src="js/sqlite-reader.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

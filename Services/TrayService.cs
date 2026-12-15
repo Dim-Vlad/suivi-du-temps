@@ -31,7 +31,7 @@ public sealed class TrayService : IDisposable
 
         _icon = new Forms.NotifyIcon
         {
-            Text = "Suivi du temps",
+            Text = "DG-Dev Gestion",
             Visible = true,
             Icon = LoadIcon()
         };

@@ -15,6 +15,9 @@ public static class ThemeManager
 
     public static Theme Current { get; private set; } = Theme.Dark;
 
+    /// <summary>Levé après chaque changement de thème (la fenêtre Facturation le suit).</summary>
+    public static event Action<Theme>? Changed;
+
     private static readonly Dictionary<string, string> Dark = new()
     {
         ["Bg"] = "#0F172A",
@@ -72,6 +75,8 @@ public static class ThemeManager
         if (Application.Current is not null)
             foreach (Window w in Application.Current.Windows)
                 TitleBar.Apply(w);
+
+        Changed?.Invoke(theme);
     }
 
     public static void Toggle() => Apply(Current == Theme.Dark ? Theme.Light : Theme.Dark);
