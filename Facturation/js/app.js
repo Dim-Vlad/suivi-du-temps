@@ -130,8 +130,7 @@
     const list = UNITS.includes(cur) ? UNITS : UNITS.concat([cur]);
     return list.map((u) => `<option value="${esc(u)}" ${u === cur ? "selected" : ""}>${esc(u) || "—"}</option>`).join("");
   }
-  /* Suivi financier (Google Sheet) : catégorie et type de chaque ligne, repris dans l'onglet
-     « Encaissements ». Listes du fichier par défaut, modifiables dans les Réglages. */
+  /* Suivi financier : catégorie et type de chaque ligne. Listes par défaut, modifiables dans les Réglages. */
   const SHEET_CATS = ["Développement web", "Dépannage et montage", "Vente de matériel"];
   const SHEET_TYPES = ["Création", "Option", "Abonnement", "Intervention", "Formation"];
   const listOf = (txt, def) => { const l = String(txt || "").split("\n").map((x) => x.trim()).filter(Boolean); return l.length ? l : def; };
@@ -211,6 +210,8 @@
         plafondVente: 203100,  // plafond micro global (ventes + services)
         seuilTva: 37500,       // franchise de TVA : prestations de services
         seuilTvaVente: 85000,  // franchise de TVA : global (ventes + services)
+        seuilTvaMaj: 41250,    // seuil majoré services : au-delà, TVA due dès le jour du dépassement
+        seuilTvaVenteMaj: 93500, // seuil majoré global
         venteCats: "Vente de matériel", // catégories comptées comme ventes de marchandises
         sheetUrl: "",
         sheetKey: "",
@@ -454,10 +455,10 @@
     let facture = 0, encaisse = 0, aEncaisser = 0, nbRetard = 0, devisAttente = 0, nbDevis = 0;
     const byMonth = MONTHS.map(() => ({ f: 0, e: 0 }));
     factures.forEach((d) => {
-      const t = totals(d).ttc;
+      const T = totals(d), t = T.ht; // chiffre d'affaires : HT ; reste à encaisser : TTC
       if (d.date.slice(0, 4) === y) { facture += t; byMonth[+d.date.slice(5, 7) - 1].f += t; }
       if (d.statut === "payee" && d.paiement && d.paiement.date.slice(0, 4) === y) { encaisse += t; byMonth[+d.paiement.date.slice(5, 7) - 1].e += t; }
-      if (d.statut === "emise" && d.type === "facture") { aEncaisser += t; if (status(d).key === "late") nbRetard++; }
+      if (d.statut === "emise" && d.type === "facture") { aEncaisser += T.ttc; if (status(d).key === "late") nbRetard++; }
     });
     issued.filter((d) => d.type === "devis" && d.statut === "envoye" && status(d).key !== "late").forEach((d) => { devisAttente += totals(d).ttc; nbDevis++; });
     const years = new Set([String(new Date().getFullYear())]);
@@ -474,6 +475,13 @@
     encVente = round2(encVente);
     const encServ = round2(encaisse - encVente);
     const seuil = (lbl, v, max) => `<div><label>${lbl} : ${euro(v)} / ${euro(num(max))}</label>${meter(v, num(max))}</div>`;
+    // Franchise de TVA : la jauge va jusqu'au seuil majoré ; entre les deux seuils, orange (TVA due au 1er janvier suivant).
+    const seuilTva = (lbl, v, base, maj) => {
+      base = num(base); maj = Math.max(num(maj), base);
+      const p = maj > 0 ? v / maj : 0, cls = v > maj ? "over" : v > base ? "warn" : p >= .85 ? "warn" : "";
+      const etat = v > maj ? " · seuil majoré dépassé : TVA due depuis le jour du dépassement" : v > base ? " · seuil dépassé : TVA due à partir du 1er janvier suivant" : "";
+      return `<div><label>${lbl} : ${euro(v)} / ${euro(base)} (majoré ${euro(maj)})${etat}</label><div class="meter ${cls}"><span style="width:${Math.min(100, Math.max(0, p * 100)).toFixed(1)}%"></span></div></div>`;
+    };
     const backupOld = store.docs.length && (!store.lastBackup || (Date.now() - new Date(store.lastBackup)) > 30 * 864e5);
 
     app.innerHTML = `
@@ -499,8 +507,8 @@
             ${seuil("Prestations de services", encServ, e.plafondCA)}
             ${seuil("Total ventes + services" + (encVente ? " (dont ventes " + euro(encVente) + ")" : ""), encaisse, e.plafondVente)}
             ${e.regime === "franchise" ? `<div class="seuil-grp">Franchise de TVA</div>
-            ${seuil("Prestations de services", encServ, e.seuilTva)}
-            ${seuil("Total ventes + services", encaisse, e.seuilTvaVente)}` : ""}
+            ${seuilTva("Prestations de services", encServ, e.seuilTva, e.seuilTvaMaj)}
+            ${seuilTva("Total ventes + services", encaisse, e.seuilTvaVente, e.seuilTvaVenteMaj)}` : ""}
             <div class="hint">Activité mixte : la part « services » a son propre plafond, et le total ventes + services ne doit pas dépasser celui des ventes. Ventes = lignes de catégorie ${vCats.length ? vCats.map((c) => "« " + esc(c) + " »").join(", ") : "(aucune)"}. Montants modifiables dans les Réglages : vérifiez les seuils en vigueur sur urssaf.fr.</div>
           </div>
         </div>
@@ -526,7 +534,7 @@
   }
 
   /* ---------- Suivi financier ----------
-     Reprend la logique du Google Sheet « Bilan » : encaissé du mois (factures payées et avoirs
+     Encaissé du mois (factures payées et avoirs
      remboursés, à la date de paiement), cotisations URSSAF et impôt (VL) selon le taux de la
      catégorie de chaque ligne, réserve en % de l'encaissé, disponible = encaissé − le reste ;
      « Viré au perso » se saisit, et le reste sur le compte pro passe d'une année à l'autre. */
@@ -550,10 +558,11 @@
   }
   function suiviData(y) {
     const cfg = suiviCfg(y), taux = store.emetteur.taux || {}, missing = new Set(), cats = [];
-    const months = MONTHS.map(() => ({ ca: 0, u: 0, vl: 0, res: 0, cats: {} }));
+    const months = MONTHS.map(() => ({ ca: 0, tva: 0, u: 0, vl: 0, res: 0, cats: {} }));
     const rows = [];
     store.docs.forEach((d) => {
       if (d.type === "devis" || d.statut !== "payee" || !d.paiement || !d.paiement.date || +d.paiement.date.slice(0, 4) !== y) return;
+      months[+d.paiement.date.slice(5, 7) - 1].tva += totals(d).tva;
       sheetRows(d).forEach((r) => {
         const t = taux[r[3]];
         if (!t && r[5]) missing.add(r[3]);
@@ -565,27 +574,31 @@
       });
     });
     rows.sort((a, b) => a.r[0].localeCompare(b.r[0]) || String(a.r[6]).localeCompare(String(b.r[6])));
-    const vire = suiviOf(y).vire || [];
-    const report = suiviReport(y);
-    let reste = report;
-    const tot = { ca: 0, u: 0, vl: 0, res: 0, dispo: 0, vire: 0 };
+    const vire = suiviOf(y).vire || [], resUse = suiviOf(y).resUse || [];
+    const val = (v) => (v === null || v === undefined || v === "" ? null : num(v));
+    // Soldes au 1er janvier : saisis pour la première année suivie, repris de l'année précédente ensuite.
+    const prev = y > suiviYears()[0] ? suiviData(y - 1) : null;
+    const report = prev ? prev.reste : num(suiviOf(y).report);
+    const resReport = prev ? prev.resSolde : num(suiviOf(y).resReport);
+    let reste = report, resSolde = resReport;
+    const tot = { ca: 0, tva: 0, u: 0, vl: 0, res: 0, dispo: 0, vire: 0, resUse: 0 };
     months.forEach((m, i) => {
-      ["ca", "u", "vl", "res"].forEach((k) => { m[k] = round2(m[k]); });
+      ["ca", "tva", "u", "vl", "res"].forEach((k) => { m[k] = round2(m[k]); });
       m.dispo = round2(m.ca - m.u - m.vl - m.res);
-      m.vire = vire[i] === null || vire[i] === undefined || vire[i] === "" ? null : num(vire[i]);
+      m.vire = val(vire[i]);
       reste = round2(reste + m.dispo - (m.vire || 0));
       m.reste = reste;
-      ["ca", "u", "vl", "res", "dispo"].forEach((k) => { tot[k] = round2(tot[k] + m[k]); });
+      // Réserve : mise de côté du mois − dépenses payées avec (CFE, mois creux…)
+      m.resUse = val(resUse[i]);
+      resSolde = round2(resSolde + m.res - (m.resUse || 0));
+      m.resSolde = resSolde;
+      tot.resUse = round2(tot.resUse + (m.resUse || 0));
+      ["ca", "tva", "u", "vl", "res", "dispo"].forEach((k) => { tot[k] = round2(tot[k] + m[k]); });
       tot.vire = round2(tot.vire + (m.vire || 0));
     });
-    const order = sheetCats().filter((c) => cats.includes(c)).concat(cats.filter((c) => !sheetCats().includes(c)));
-    return { y, cfg, months, rows, tot, report, reste, cats: order, missing: [...missing] };
-  }
-  /* Reste sur le compte pro au 1er janvier : saisi pour la première année suivie, calculé ensuite. */
-  function suiviReport(y) {
-    const first = suiviYears()[0];
-    if (y <= first) return num(suiviOf(y).report);
-    return suiviData(y - 1).reste;
+    // Toutes les catégories des réglages (même sans encaissement), puis celles venues d'anciennes factures.
+    const order = sheetCats().concat(cats.filter((c) => !sheetCats().includes(c)));
+    return { y, cfg, months, rows, tot, report, reste, resReport, resSolde, cats: order, missing: [...missing] };
   }
   function suiviVireAvant(y) {
     return round2(Object.keys(store.suivi).filter((k) => +k < y).reduce((a, k) => a + (suiviOf(k).vire || []).reduce((b, v) => b + num(v), 0), 0));
@@ -607,7 +620,10 @@
     };
     const vireAvant = suiviVireAvant(y);
     const resteNow = y === curY ? D.months[curM].reste : D.reste;
+    const resNow = y === curY ? D.months[curM].resSolde : D.resSolde;
+    const neg = (v) => (v < 0 ? ` style="color:var(--danger)"` : "");
     const aPayer = round2(D.tot.u + D.tot.vl);
+    const hasTva = D.months.some((m) => m.tva);
 
     app.innerHTML = `
       <div class="page-head">
@@ -619,38 +635,54 @@
       </div>
       ${D.missing.length ? `<div class="notice warn" style="margin-bottom:14px">Aucun taux pour la catégorie ${D.missing.map((c) => "« " + esc(c) + " »").join(", ")} : ses cotisations comptent pour 0. <a href="#" id="suGoTaux">Compléter les taux</a>.</div>` : ""}
       <div class="kpis">
-        <div class="kpi"><div class="k-lbl">Encaissé en ${y}</div><div class="k-val">${euro(D.tot.ca)}</div><div class="k-sub">factures payées, avoirs déduits</div></div>
+        <div class="kpi"><div class="k-lbl">Encaissé en ${y}</div><div class="k-val">${euro(D.tot.ca)}</div><div class="k-sub">${hasTva ? "HT · TVA collectée " + euro(D.tot.tva) + " à reverser" : "factures payées, avoirs déduits"}</div></div>
         <div class="kpi"><div class="k-lbl">URSSAF${D.cfg.vl ? " + impôt" : ""}</div><div class="k-val">${euro(aPayer)}</div><div class="k-sub">${D.cfg.vl ? "cotisations " + euro(D.tot.u) + " · impôt " + euro(D.tot.vl) : "cotisations sur l'encaissé"}</div></div>
-        <div class="kpi"><div class="k-lbl">Disponible en ${y}</div><div class="k-val">${euro(D.tot.dispo)}</div><div class="k-sub">après réserve de ${euro(D.tot.res)}</div></div>
+        <div class="kpi"><div class="k-lbl">Disponible en ${y}</div><div class="k-val">${euro(D.tot.dispo)}</div><div class="k-sub">après réserve de ${euro(D.tot.res)} · solde de la réserve <span${neg(resNow)}>${euro(resNow)}</span></div></div>
         <div class="kpi"><div class="k-lbl">Reste sur le compte pro</div><div class="k-val">${euro(resteNow)}</div><div class="k-sub">${y === curY ? "à ce jour (" + MONTHS[curM].toLowerCase() + ")" : "au 31 décembre " + y}</div></div>
       </div>
       <div class="panel" style="margin-bottom:18px">
         <div class="panel-body su-opts">
           <label class="check"><input type="checkbox" id="suVl" ${D.cfg.vl ? "checked" : ""}> Versement libératoire de l'impôt choisi en ${y}</label>
           <label class="inline">Réserve (mois creux, CFE) <input class="cell" type="number" id="suRes" step="any" min="0" max="100" value="${D.cfg.reserve}"> %</label>
-          ${y === first ? `<label class="inline">Solde du compte pro au 1er janvier ${y} <input class="cell" type="number" id="suReport" step="0.01" value="${suiviOf(y).report == null ? "" : esc(suiviOf(y).report)}" placeholder="0"> €</label>` : ""}
+          ${y === first ? `<label class="inline">Solde du compte pro au 1er janvier ${y} <input class="cell" type="number" id="suReport" step="0.01" value="${suiviOf(y).report == null ? "" : esc(suiviOf(y).report)}" placeholder="0"> €</label>
+          <label class="inline">Réserve déjà mise de côté <input class="cell" type="number" id="suResReport" step="0.01" value="${suiviOf(y).resReport == null ? "" : esc(suiviOf(y).resReport)}" placeholder="0"> €</label>` : ""}
         </div>
       </div>
       <div class="panel">
         <div class="panel-head">Bilan mensuel ${y}</div>
         <div class="table-scroll"><table class="table su-table">
-          <thead><tr><th>Mois</th><th class="r">Encaissé</th><th class="r">URSSAF</th><th class="r">Impôt (VL)</th><th class="r">Réserve</th><th class="r">Disponible</th><th class="r">Viré au perso</th><th class="r">Reste sur le compte pro</th><th></th></tr></thead>
+          <thead><tr><th>Mois</th><th class="r">Encaissé${hasTva ? " HT" : ""}</th>${hasTva ? `<th class="r">TVA à reverser</th>` : ""}<th class="r">URSSAF</th><th class="r">Impôt (VL)</th><th class="r">Réserve</th><th class="r">Disponible</th><th class="r">Viré au perso</th><th class="r">Reste sur le compte pro</th><th></th></tr></thead>
           <tbody>
-            <tr class="su-report"><td>${y === first ? "Solde au 1er janvier" : "Report " + (y - 1)}</td><td colspan="5"></td><td class="r num sub">${vireAvant ? euro(vireAvant) + " avant" : ""}</td><td class="r num">${euro(D.report)}</td><td></td></tr>
+            <tr class="su-report"><td>${y === first ? "Solde au 1er janvier" : "Report " + (y - 1)}</td><td colspan="5"></td>${hasTva ? "<td></td>" : ""}<td class="r num sub">${vireAvant ? euro(vireAvant) + " avant" : ""}</td><td class="r num">${euro(D.report)}</td><td></td></tr>
             ${D.months.map((m, i) => `<tr class="${future(i) ? "su-future" : ""}${y === curY && i === curM ? " su-now" : ""}">
-              <td>${MONTHS[i]}</td><td class="r num">${cell(m.ca)}</td><td class="r num">${cell(m.u)}</td><td class="r num">${cell(m.vl)}</td><td class="r num">${cell(m.res)}</td>
+              <td>${MONTHS[i]}</td><td class="r num">${cell(m.ca)}</td>${hasTva ? `<td class="r num">${cell(m.tva)}</td>` : ""}<td class="r num">${cell(m.u)}</td><td class="r num">${cell(m.vl)}</td><td class="r num">${cell(m.res)}</td>
               <td class="r num">${cell(m.dispo)}</td>
               <td class="r"><input class="cell" type="number" step="0.01" min="0" data-vire="${i}" value="${m.vire === null ? "" : m.vire}" placeholder="—"></td>
               <td class="r num"><b>${euro(m.reste)}</b></td>
               <td class="r">${m.ca || m.vire ? `<button class="btn btn-sm btn-icon" type="button" data-exp="${i}" title="Exporter ${MONTHS[i].toLowerCase()} ${y}">⬇</button>` : ""}</td></tr>`).join("")}
-            <tr class="su-total"><td>Total ${y}</td><td class="r num">${euro(D.tot.ca)}</td><td class="r num">${euro(D.tot.u)}</td><td class="r num">${euro(D.tot.vl)}</td><td class="r num">${euro(D.tot.res)}</td><td class="r num">${euro(D.tot.dispo)}</td><td class="r num">${euro(D.tot.vire)}</td><td class="r num">${euro(D.reste)}</td><td></td></tr>
+            <tr class="su-total"><td>Total ${y}</td><td class="r num">${euro(D.tot.ca)}</td>${hasTva ? `<td class="r num">${euro(D.tot.tva)}</td>` : ""}<td class="r num">${euro(D.tot.u)}</td><td class="r num">${euro(D.tot.vl)}</td><td class="r num">${euro(D.tot.res)}</td><td class="r num">${euro(D.tot.dispo)}</td><td class="r num">${euro(D.tot.vire)}</td><td class="r num">${euro(D.reste)}</td><td></td></tr>
           </tbody>
         </table></div>
-        <div class="panel-body"><div class="hint">Viré au perso depuis le début : <b>${euro(round2(vireAvant + D.tot.vire))}</b>. Les montants viennent des factures marquées payées (à leur date de paiement) et des avoirs remboursés ; les taux se règlent dans « Catégories et taux » en bas de page.</div></div>
+        <div class="panel-body"><div class="hint">Viré au perso depuis le début : <b>${euro(round2(vireAvant + D.tot.vire))}</b>. Les montants viennent des factures marquées payées (à leur date de paiement) et des avoirs remboursés${hasTva ? ", hors TVA : la TVA collectée est à reverser et n'entre ni dans les cotisations ni dans le disponible" : ""} ; les taux se règlent dans « Catégories et taux » en bas de page.</div></div>
+      </div>
+      <div class="panel" style="margin-top:18px">
+        <div class="panel-head">Réserve ${y}</div>
+        <div class="table-scroll"><table class="table su-table">
+          <thead><tr><th>Mois</th><th class="r">Mise de côté (${fmtQte(D.cfg.reserve)} %)</th><th class="r">Utilisée</th><th class="r">Solde de la réserve</th></tr></thead>
+          <tbody>
+            <tr class="su-report"><td>${y === first ? "Solde au 1er janvier" : "Report " + (y - 1)}</td><td colspan="2"></td><td class="r num"${neg(D.resReport)}>${euro(D.resReport)}</td></tr>
+            ${D.months.map((m, i) => `<tr class="${future(i) ? "su-future" : ""}${y === curY && i === curM ? " su-now" : ""}">
+              <td>${MONTHS[i]}</td><td class="r num">${cell(m.res)}</td>
+              <td class="r"><input class="cell" type="number" step="0.01" min="0" data-resuse="${i}" value="${m.resUse === null ? "" : m.resUse}" placeholder="—"></td>
+              <td class="r num"${neg(m.resSolde)}><b>${euro(m.resSolde)}</b></td></tr>`).join("")}
+            <tr class="su-total"><td>Total ${y}</td><td class="r num">${euro(D.tot.res)}</td><td class="r num">${euro(D.tot.resUse)}</td><td class="r num"${neg(D.resSolde)}>${euro(D.resSolde)}</td></tr>
+          </tbody>
+        </table></div>
+        <div class="panel-body"><div class="hint">Saisissez dans « Utilisée » ce que vous avez payé avec la réserve (CFE, mois creux, gros achat…). Le solde passe d'une année à l'autre ; en rouge, la réserve ne couvre plus ce qui en a été pris.</div></div>
       </div>
       <div class="panel" style="margin-top:18px">
         <div class="panel-head">À déclarer à l'URSSAF (${y})</div>
-        ${D.cats.length ? `<div class="table-scroll"><table class="table su-table">
+        ${D.rows.length ? `<div class="table-scroll"><table class="table su-table">
           <thead><tr><th>Période</th>${D.cats.map((c) => `<th class="r">${esc(c)}</th>`).join("")}<th class="r">Total</th></tr></thead>
           <tbody>${[0, 1, 2, 3].map((q) => D.months.slice(q * 3, q * 3 + 3).map((m, k) => `<tr class="${future(q * 3 + k) ? "su-future" : ""}"><td>${MONTHS[q * 3 + k]}</td>${D.cats.map((c) => `<td class="r num">${cell(round2(m.cats[c] || 0))}</td>`).join("")}<td class="r num">${cell(m.ca)}</td></tr>`).join("")
             + `<tr class="su-quarter"><td>${q ? q + 1 + "<sup>e</sup>" : "1<sup>er</sup>"} trimestre</td>${quarter(q).map((v) => `<td class="r num">${cell(v)}</td>`).join("")}</tr>`).join("")}
@@ -685,7 +717,7 @@
     });
     $("#suVl").addEventListener("change", (ev) => { setSuivi(y, { vl: ev.target.checked }); renderSuivi(); });
     const rerender = () => requestAnimationFrame(() => {
-      const a = document.activeElement, keep = a && a.dataset ? (a.dataset.vire !== undefined ? '[data-vire="' + a.dataset.vire + '"]' : a.dataset.taux !== undefined ? '[data-taux="' + CSS.escape(a.dataset.taux) + '"][data-tk="' + a.dataset.tk + '"]' : a.id ? "#" + a.id : null) : null;
+      const a = document.activeElement, keep = a && a.dataset ? (a.dataset.vire !== undefined ? '[data-vire="' + a.dataset.vire + '"]' : a.dataset.resuse !== undefined ? '[data-resuse="' + a.dataset.resuse + '"]' : a.dataset.taux !== undefined ? '[data-taux="' + CSS.escape(a.dataset.taux) + '"][data-tk="' + a.dataset.tk + '"]' : a.id ? "#" + a.id : null) : null;
       renderSuivi();
       if (keep && $(keep)) { $(keep).focus(); if ($(keep).select) $(keep).select(); }
     });
@@ -696,6 +728,13 @@
       while (v.length < 12) v.push(null);
       v[+inp.dataset.vire] = inp.value === "" ? null : round2(num(inp.value));
       setSuivi(y, { vire: v }); rerender();
+    }));
+    if ($("#suResReport")) $("#suResReport").addEventListener("change", (ev) => { setSuivi(y, { resReport: ev.target.value === "" ? null : round2(num(ev.target.value)) }); rerender(); });
+    document.querySelectorAll("[data-resuse]").forEach((inp) => inp.addEventListener("change", () => {
+      const v = (suiviOf(y).resUse || []).slice();
+      while (v.length < 12) v.push(null);
+      v[+inp.dataset.resuse] = inp.value === "" ? null : round2(num(inp.value));
+      setSuivi(y, { resUse: v }); rerender();
     }));
     $("#suExport").addEventListener("click", () => exportSuivi(y));
     // Catégories et taux : enregistrés directement dans les réglages de l'émetteur
@@ -722,16 +761,21 @@
     const nb = (n) => String(round2(n || 0)).replace(".", ",");
     const cell = (v) => { v = String(v == null ? "" : v); return /[;"\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
     const label = one ? MONTHS[month] + " " + y : String(y);
+    const hasTva = D.months.some((m) => m.tva), tv = (v) => (hasTva ? [nb(v)] : []);
     const rows = [["Suivi financier " + label], [],
-      ["Mois", "Encaissé", "URSSAF", "Impôt (VL)", "Réserve", "Disponible", "Viré au perso", "Reste sur le compte pro"]];
-    if (!one) rows.push([y === suiviYears()[0] ? "Solde au 1er janvier" : "Report " + (y - 1), "", "", "", "", "", "", nb(D.report)]);
+      ["Mois", hasTva ? "Encaissé HT" : "Encaissé"].concat(hasTva ? ["TVA à reverser"] : [], ["URSSAF", "Impôt (VL)", "Réserve", "Disponible", "Viré au perso", "Reste sur le compte pro"])];
+    if (!one) rows.push([y === suiviYears()[0] ? "Solde au 1er janvier" : "Report " + (y - 1), ""].concat(hasTva ? [""] : [], ["", "", "", "", "", nb(D.report)]));
     D.months.forEach((m, i) => {
       if (one && i !== month) return;
-      rows.push([MONTHS[i] + " " + y, nb(m.ca), nb(m.u), nb(m.vl), nb(m.res), nb(m.dispo), m.vire === null ? "" : nb(m.vire), nb(m.reste)]);
+      rows.push([MONTHS[i] + " " + y, nb(m.ca)].concat(tv(m.tva), [nb(m.u), nb(m.vl), nb(m.res), nb(m.dispo), m.vire === null ? "" : nb(m.vire), nb(m.reste)]));
     });
-    if (!one) rows.push(["Total " + y, nb(D.tot.ca), nb(D.tot.u), nb(D.tot.vl), nb(D.tot.res), nb(D.tot.dispo), nb(D.tot.vire), nb(D.reste)]);
+    if (!one) rows.push(["Total " + y, nb(D.tot.ca)].concat(tv(D.tot.tva), [nb(D.tot.u), nb(D.tot.vl), nb(D.tot.res), nb(D.tot.dispo), nb(D.tot.vire), nb(D.reste)]));
     rows.push([], ["Versement libératoire", D.cfg.vl ? "Oui" : "Non", "", "Réserve", nb(D.cfg.reserve) + " %"]);
-    rows.push([], ["Encaissements"], ["Date", "Client", "Prestation", "Catégorie", "Type", "Montant encaissé", "N° de facture", "Mode de règlement", "URSSAF", "Impôt (VL)", "Réserve", "Disponible"]);
+    rows.push([], ["Réserve"], ["Mois", "Mise de côté", "Utilisée", "Solde de la réserve"]);
+    if (!one) rows.push([y === suiviYears()[0] ? "Solde au 1er janvier" : "Report " + (y - 1), "", "", nb(D.resReport)]);
+    D.months.forEach((m, i) => { if (!one || i === month) rows.push([MONTHS[i] + " " + y, nb(m.res), m.resUse === null ? "" : nb(m.resUse), nb(m.resSolde)]); });
+    if (!one) rows.push(["Total " + y, nb(D.tot.res), nb(D.tot.resUse), nb(D.resSolde)]);
+    rows.push([], ["Encaissements"], ["Date", "Client", "Prestation", "Catégorie", "Type", hasTva ? "Montant encaissé HT" : "Montant encaissé", "N° de facture", "Mode de règlement", "URSSAF", "Impôt (VL)", "Réserve", "Disponible"]);
     const det = D.rows.filter((x) => !one || +x.r[0].slice(5, 7) - 1 === month);
     det.forEach((x) => { const r = x.r; rows.push([frDate(r[0]), r[1], r[2], r[3], r[4], nb(r[5]), r[6], r[7], nb(x.u), nb(x.vl), nb(x.res), nb(x.dispo)]); });
     if (!det.length) rows.push(["Aucun encaissement"]);
@@ -1009,7 +1053,7 @@
         <label class="mini">Remise sur la ligne<input class="num" type="number" step="1" min="0" data-l="remise" value="${esc(l.remise || "")}" placeholder="0"></label>
         <label class="mini">Type<select data-l="remiseType"><option value="pct" ${l.remiseType !== "eur" ? "selected" : ""}>% de la ligne</option><option value="eur" ${l.remiseType === "eur" ? "selected" : ""}>€ (montant)</option></select></label>
       </div>
-      <div class="line-row l-rem" title="Non imprimé : sert au suivi financier (Google Sheet)">
+      <div class="line-row l-rem" title="Non imprimé : sert au suivi financier">
         <label class="mini">Catégorie (suivi)<select data-l="cat">${listOptions(sheetCats(), lineCat(l))}</select></label>
         <label class="mini">Type de prestation (suivi)<select data-l="typ">${listOptions(sheetTypes(), lineTyp(l))}</select></label>
       </div>
@@ -1148,9 +1192,6 @@
     if (doc.statut === "payee") {
       return `<div class="panel"><div class="panel-head">${isA ? "Remboursement" : "Règlement"}</div><div class="panel-body">
         <div>${isA ? "Remboursé" : "Payée"} le <b>${frDate(p.date)}</b> par <b>${esc(p.mode || "—")}</b>${p.ref ? " · " + esc(p.ref) : ""}</div>
-        ${!sheetOn() ? "" : doc.sheetOk ? `<div class="hint">✓ Reporté dans le suivi Google Sheet.</div>`
-          : store.sheetQueue.some((q) => q.numero === doc.numero) ? `<div class="hint">⏳ Envoi au Google Sheet en attente.</div>`
-          : `<button class="btn btn-sm" type="button" id="paySheet" style="align-self:flex-start">↗ Envoyer au Google Sheet</button>`}
         <button class="btn btn-sm" type="button" id="payUndo" style="align-self:flex-start">Annuler ${isA ? "le remboursement" : "le paiement"}</button></div></div>`;
     }
     return `<div class="panel"><div class="panel-head">${isA ? "Remboursement" : "Règlement"}</div><div class="panel-body">
@@ -1167,24 +1208,22 @@
     if (ok) ok.addEventListener("click", () => {
       const date = $("#payDate").value; if (!date) { notify("Indiquez la date du paiement."); return; }
       doc.paiement = { date, mode: $("#payMode").value, ref: $("#payRef").value.trim() };
-      doc.statut = "payee"; save(true); sheetSync(doc, "add"); renderEditor(doc);
+      doc.statut = "payee"; save(true); renderEditor(doc);
     });
     if (undo) undo.addEventListener("click", async () => {
       if (!(await ask("Annuler le paiement ?", "Le document repassera en « émise », non payée.", { ok: "Annuler le paiement", cancel: "Garder", tone: "warn" }))) return;
-      doc.statut = "emise"; delete doc.paiement; save(true); sheetSync(doc, "remove"); renderEditor(doc);
+      doc.statut = "emise"; delete doc.paiement; save(true); renderEditor(doc);
     });
-    const send = $("#paySheet");
-    if (send) send.addEventListener("click", () => { sheetSync(doc, "add"); renderEditor(doc); });
   }
 
-  /* =================== Suivi financier : Google Sheet =================== */
-  /* Un document payé = une ligne par couple catégorie / type dans « Encaissements ».
-     Le montant encaissé (TTC, négatif pour un avoir) est réparti au prorata des lignes,
-     remise globale comprise ; l'arrondi va au groupe le plus important. */
+  /* =================== Répartition des encaissements par catégorie =================== */
+  /* Un document payé = une ligne par couple catégorie / type. Le montant encaissé (HT, négatif
+     pour un avoir) est réparti au prorata des lignes, remise globale comprise ; l'arrondi va au
+     groupe le plus important. Sert au suivi financier et au tableau de bord. */
   const SHEET_MODES = { "Carte bancaire": "Carte" };
-  const sheetOn = () => /^https:\/\/script\.google\.com\//i.test((store.emetteur.sheetUrl || "").trim());
+  /* La TVA éventuelle n'entre pas dans le montant (elle est reversée) ; en franchise HT = TTC. */
   function sheetRows(doc) {
-    const total = totals(doc).ttc, c = clientOf(doc) || {}, p = doc.paiement || {};
+    const total = totals(doc).ht, c = clientOf(doc) || {}, p = doc.paiement || {};
     const groups = new Map();
     doc.lignes.forEach((l) => {
       const a = lineAmount(l); if (!a) return;
@@ -1207,163 +1246,6 @@
       return [p.date, c.nom || "", label, g.cat, g.typ, g.amount, doc.numero, mode];
     });
   }
-  /* Met l'opération en file d'attente (la dernière pour un numéro remplace les précédentes), puis envoie. */
-  function sheetSync(doc, action) {
-    if (!sheetOn() || !doc.numero || (doc.type !== "facture" && doc.type !== "avoir")) return;
-    const op = action === "add" ? { action: "add", numero: doc.numero, rows: sheetRows(doc) } : { action: "remove", numero: doc.numero };
-    store.sheetQueue = store.sheetQueue.filter((q) => q.numero !== doc.numero).concat([op]);
-    delete doc.sheetOk; // confirmé seulement quand le script a répondu
-    save(true);
-    sheetFlush();
-  }
-  function sheetPost(payload) {
-    const url = store.emetteur.sheetUrl.trim(), body = JSON.stringify(Object.assign({ cle: store.emetteur.sheetKey }, payload));
-    const text = EMBEDDED ? rpc("sheetPost", { url, body })
-      : fetch(url, { method: "POST", body }).catch(() => { throw new Error("Google injoignable (pas de connexion ?)"); }).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); });
-    return text.then((t) => {
-      let res;
-      try { res = JSON.parse(t); } catch (e) { throw new Error("le script n'a pas répondu (déploiement « Application Web », accès « Tout le monde » ?)"); }
-      if (!res || !res.ok) throw new Error((res && res.error) || "réponse inattendue");
-      return res;
-    });
-  }
-  let sheetBusy = false;
-  async function sheetFlush(quiet) {
-    if (sheetBusy || !storeReady || !sheetOn() || !store.sheetQueue.length) return;
-    sheetBusy = true;
-    try {
-      while (store.sheetQueue.length) {
-        const op = store.sheetQueue[0];
-        await sheetPost(op);
-        const d = store.docs.find((x) => x.numero === op.numero);
-        if (d) { if (op.action === "add") d.sheetOk = true; else delete d.sheetOk; }
-        store.sheetQueue = store.sheetQueue.filter((q) => q !== op);
-        store.sheetError = ""; store.sheetLast = new Date().toISOString(); save(true);
-        if (d && location.hash === "#/doc/" + d.id && d.statut === "payee") renderEditor(d); // état « reporté » dans le panneau Règlement
-        if (!quiet) toast(op.action === "add" ? "✓ " + op.numero + " reporté dans le Google Sheet" : "✓ " + op.numero + " retiré du Google Sheet");
-      }
-    } catch (e) {
-      store.sheetError = e.message; save(true);
-      if (!quiet) toast("⚠ Google Sheet : " + e.message + " — nouvel essai plus tard", 6000);
-    } finally {
-      sheetBusy = false;
-      const st = $("#s_sheetState"); if (st) st.innerHTML = sheetStateHTML();
-    }
-  }
-  setInterval(() => sheetFlush(true), 5 * 60 * 1000);
-  window.addEventListener("online", () => sheetFlush(true));
-  function sheetStateHTML() {
-    if (!sheetOn()) return "Non relié : collez l'adresse du script pour activer l'envoi.";
-    const q = store.sheetQueue.length;
-    return (q ? "⏳ <b>" + q + "</b> envoi(s) en attente." : "✓ Rien en attente.")
-      + (store.sheetLast ? " Dernier envoi : " + frDate(store.sheetLast.slice(0, 10)) + " à " + new Date(store.sheetLast).toTimeString().slice(0, 5) + "." : "")
-      + (store.sheetError && q ? "<br>Dernière erreur : " + esc(store.sheetError) : "");
-  }
-  function sheetScript() {
-    return SHEET_SCRIPT.replace("%CLE%", store.emetteur.sheetKey);
-  }
-  /* Script à coller dans le fichier Google Sheet (Extensions › Apps Script). */
-  const SHEET_SCRIPT = [
-    "// DG-Dev Gestion → onglet « Encaissements » (colonnes A à H ; I à L : formules recopiées).",
-    "const CLE = \"%CLE%\";",
-    "const ONGLET = \"Encaissements\";",
-    "",
-    "function doPost(e) {",
-    "  try {",
-    "    const data = JSON.parse(e.postData.contents);",
-    "    if (data.cle !== CLE) return reponse({ ok: false, error: \"clé refusée : recopiez le script depuis DG-Dev Gestion\" });",
-    "    const sh = SpreadsheetApp.getActive().getSheetByName(ONGLET);",
-    "    if (!sh) return reponse({ ok: false, error: \"onglet « \" + ONGLET + \" » introuvable\" });",
-    "    if (data.action === \"ping\") return reponse({ ok: true, fichier: SpreadsheetApp.getActive().getName() });",
-    "    const verrou = LockService.getScriptLock();",
-    "    verrou.waitLock(20000);",
-    "    try {",
-    "      if (data.numero) retirer(sh, String(data.numero));",
-    "      if (data.action === \"add\") ajouter(sh, data.rows || []);",
-    "    } finally { verrou.releaseLock(); }",
-    "    return reponse({ ok: true });",
-    "  } catch (err) {",
-    "    return reponse({ ok: false, error: String((err && err.message) || err) });",
-    "  }",
-    "}",
-    "",
-    "function doGet() { return reponse({ ok: true, info: \"Script DG-Dev Gestion prêt\" }); }",
-    "",
-    "// Supprime les lignes de ce numéro de facture (colonne G).",
-    "function retirer(sh, numero) {",
-    "  const n = sh.getLastRow();",
-    "  if (n < 2) return;",
-    "  const g = sh.getRange(2, 7, n - 1, 1).getValues();",
-    "  for (let i = g.length - 1; i >= 0; i--) {",
-    "    if (String(g[i][0]).trim() === numero) sh.deleteRow(i + 2);",
-    "  }",
-    "}",
-    "",
-    "// Ajoute les lignes sous la dernière ligne remplie (colonnes A à H).",
-    "function ajouter(sh, rows) {",
-    "  if (!rows.length) return;",
-    "  const max = sh.getMaxRows();",
-    "  const ah = max > 1 ? sh.getRange(2, 1, max - 1, 8).getValues() : [];",
-    "  let last = 1;",
-    "  ah.forEach((r, i) => { if (r.some((v) => v !== \"\")) last = i + 2; });",
-    "  const debut = last + 1;",
-    "  if (debut + rows.length - 1 > max) sh.insertRowsAfter(max, debut + rows.length - 1 - max);",
-    "  const valeurs = rows.map((r) => {",
-    "    const d = String(r[0]).split(\"-\");",
-    "    return [new Date(+d[0], +d[1] - 1, +d[2]), r[1], r[2], r[3], r[4], Number(r[5]), r[6], r[7]];",
-    "  });",
-    "  sh.getRange(debut, 1, rows.length, 8).setValues(valeurs);",
-    "  if (last >= 2) {",
-    "    const modele = sh.getRange(last, 1, 1, 12);",
-    "    const cible = sh.getRange(debut, 1, rows.length, 12);",
-    "    modele.copyTo(cible, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);",
-    "    modele.copyTo(cible, SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false);",
-    "    const formules = sh.getRange(debut, 9, rows.length, 4);",
-    "    if (formules.getFormulas().some((r) => r.some((f) => !f))) {",
-    "      sh.getRange(last, 9, 1, 4).copyTo(formules, SpreadsheetApp.CopyPasteType.PASTE_FORMULA, false);",
-    "    }",
-    "  }",
-    "}",
-    "",
-    "function reponse(o) {",
-    "  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);",
-    "}",
-    "",
-    "// Menu « DG-Dev » du fichier.",
-    "function onOpen() {",
-    "  SpreadsheetApp.getUi().createMenu(\"DG-Dev\").addItem(\"Créer l'année suivante\", \"creerAnneeSuivante\").addToUi();",
-    "}",
-    "",
-    "// Recopie le dernier onglet « Bilan AAAA » pour l'année suivante : B4 = nouvelle année,",
-    "// colonne G (Viré au perso) vidée ; la ligne 10 reprend le report de l'année précédente. Les onglets des années passées ne sont pas modifiés.",
-    "function creerAnneeSuivante() {",
-    "  const ss = SpreadsheetApp.getActive();",
-    "  const ui = SpreadsheetApp.getUi();",
-    "  let source = null, annee = 0;",
-    "  ss.getSheets().forEach((s) => {",
-    "    const m = /^Bilan (\\d{4})$/.exec(s.getName());",
-    "    if (m && +m[1] > annee) { annee = +m[1]; source = s; }",
-    "  });",
-    "  if (!source) { ui.alert(\"Aucun onglet « Bilan AAAA » à recopier.\"); return; }",
-    "  const nouvelle = annee + 1, nom = \"Bilan \" + nouvelle;",
-    "  const ok = ui.alert(\"Créer l'onglet « \" + nom + \" » ?\", \"Il reprend la mise en page et les réglages de « \" + source.getName() + \" », avec la colonne « Viré au perso » vide. « \" + source.getName() + \" » n'est pas modifié.\", ui.ButtonSet.OK_CANCEL);",
-    "  if (ok !== ui.Button.OK) return;",
-    "  const copie = source.copyTo(ss).setName(nom);",
-    "  ss.setActiveSheet(copie);",
-    "  ss.moveActiveSheet(source.getIndex());",
-    "  copie.getRange(\"B4\").setValue(nouvelle);",
-    "  copie.getRange(\"G11:G22\").clearContent();",
-    "  // Ajoute l'année aux listes « Année » (Déclarations URSSAF, Vue annuelle).",
-    "  const opt = ss.getSheetByName(\"Options des listes déroulantes\");",
-    "  if (opt) {",
-    "    const annees = opt.getRange(\"E1:E50\").getValues().map((r) => r[0]);",
-    "    const libre = annees.indexOf(\"\");",
-    "    if (annees.indexOf(nouvelle) < 0 && libre >= 0) opt.getRange(libre + 1, 5).setValue(nouvelle);",
-    "  }",
-    "  ui.alert(\"L'onglet « \" + nom + \" » est prêt. L'année \" + nouvelle + \" est ajoutée aux listes « Année ».\");",
-    "}",
-    ""
-  ].join("\n");
 
   /* =================== Aperçu A4 =================== */
   function drawPaper(doc) { $("#paper").innerHTML = paperHTML(doc); }
@@ -1724,11 +1606,8 @@ ${lines}
   const settingsDirty = () => !!setDraft && JSON.stringify(setDraft) !== JSON.stringify(store.emetteur);
   function commitSettings() {
     if (!setDraft) return;
-    const urlChanged = (setDraft.sheetUrl || "") !== (store.emetteur.sheetUrl || "");
     store.emetteur = clone(setDraft);
     save(true);
-    const st = $("#s_sheetState"); if (st) st.innerHTML = sheetStateHTML();
-    if (urlChanged && sheetOn()) sheetFlush(true);
   }
   // Ctrl+S dans les réglages = Enregistrer
   document.addEventListener("keydown", (ev) => {
@@ -1737,11 +1616,6 @@ ${lines}
 
   function renderSettings() {
     const se = store.emetteur;
-    if (!se.sheetKey) {
-      const b = new Uint8Array(18); crypto.getRandomValues(b);
-      se.sheetKey = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join(""); save(true);
-      if (setDraft) setDraft.sheetKey = se.sheetKey;
-    }
     if (!setDraft) setDraft = clone(se);
     const e = setDraft;
     /* Section repliable : fermée par défaut, l'état ouvert est gardé tant que l'application tourne. */
@@ -1784,35 +1658,14 @@ ${lines}
             ${f("conditions", "Conditions de règlement", e.conditions, { area: true })}
             ${f("mentions", "Mentions supplémentaires (bas de page)", e.mentions, { area: true, hint: "Les mentions légales (TVA, pénalités, indemnité de 40 €, EI, SIRET) sont ajoutées automatiquement." })}
           </div></div>
-          <details class="panel fold" data-fold="seuils" ${foldsOpen.has("seuils") ? "open" : ""}><summary class="panel-head">Seuils suivis au tableau de bord<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
+          <details class="panel fold" data-fold="seuils" ${foldsOpen.has("seuils") ? "open" : ""}><summary class="panel-head">Plafonds micro-entreprise et franchise de TVA<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
             <div class="hint">Deux activités : les <b>prestations de services</b> ont leur propre plafond, et le <b>total</b> (ventes de marchandises + services) ne doit pas dépasser celui des ventes.</div>
             <div class="row2">${f("plafondCA", "Plafond micro : services (€)", e.plafondCA, { type: "number" })}${f("plafondVente", "Plafond micro : total ventes + services (€)", e.plafondVente, { type: "number" })}</div>
             <div class="row2">${f("seuilTva", "Franchise TVA : services (€)", e.seuilTva, { type: "number" })}${f("seuilTvaVente", "Franchise TVA : total ventes + services (€)", e.seuilTvaVente, { type: "number" })}</div>
+            <div class="row2">${f("seuilTvaMaj", "Franchise TVA : services, seuil majoré (€)", e.seuilTvaMaj, { type: "number" })}${f("seuilTvaVenteMaj", "Franchise TVA : total, seuil majoré (€)", e.seuilTvaVenteMaj, { type: "number" })}</div>
+            <div class="hint">Franchise de TVA : au-delà du seuil, la TVA s'applique à partir du 1er janvier suivant ; au-delà du seuil majoré, dès le jour du dépassement.</div>
             ${f("venteCats", "Catégories comptées comme ventes de marchandises", e.venteCats || "", { area: true, ph: "Vente de matériel", hint: "Une par ligne, parmi les catégories du suivi financier (choisies sur chaque ligne de facture). Les autres catégories comptent comme services." })}
             <div class="hint">Valeurs indicatives (2026) : vérifiez les montants en vigueur sur urssaf.fr.</div>
-          </div></details>
-          <details class="panel fold" data-fold="sheet" ${foldsOpen.has("sheet") ? "open" : ""}><summary class="panel-head">Google Sheet (optionnel)<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
-            <div class="hint">Une facture marquée <b>payée</b> ajoute ses lignes à l'onglet « Encaissements » de votre fichier (une ligne par catégorie et type de prestation, choisis sur chaque ligne du document) ; « Annuler le paiement » les retire. Un avoir remboursé s'y ajoute en négatif. Hors connexion, les envois attendent et repartent seuls.</div>
-            <details class="sheet-setup"><summary>Mise en place (une seule fois)</summary>
-              <ol class="hint">
-                <li>Ouvrez le fichier Google Sheet, menu <b>Extensions › Apps Script</b>.</li>
-                <li>Remplacez le contenu de <code>Code.gs</code> par le script ci-dessous (bouton « Copier le script »), puis enregistrez.</li>
-                <li><b>Déployer › Nouveau déploiement</b>, type <b>Application Web</b> : exécuter en tant que <b>Moi</b>, accès <b>Tout le monde</b>. Autorisez l'accès quand Google le demande.</li>
-                <li>Collez l'adresse de l'application Web (elle finit par <code>/exec</code>) ci-dessous, puis « Tester ».</li>
-                <li>Rechargez le fichier Google Sheet : le menu <b>DG-Dev › Créer l'année suivante</b> ajoute l'onglet « Bilan » de la nouvelle année.</li>
-              </ol>
-              <div class="hint">Après une mise à jour du script : collez-le à nouveau dans <code>Code.gs</code>, puis <b>Déployer › Gérer les déploiements</b>, modifier, version <b>Nouvelle version</b>. L'adresse ne change pas.</div>
-              <pre class="sheet-script" id="s_script">${esc(sheetScript())}</pre>
-              <button class="btn btn-sm" id="s_copyScript" type="button" style="align-self:flex-start">📋 Copier le script</button>
-            </details>
-            <div class="hint">Facultatif : le suivi financier est calculé dans l'application. Le fichier Google Sheet n'est qu'une copie, si vous voulez la garder.</div>
-            ${f("sheetUrl", "Adresse du script (application Web)", e.sheetUrl, { ph: "https://script.google.com/macros/s/…/exec" })}
-            <div class="hint" id="s_sheetState">${sheetStateHTML()}</div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap">
-              <button class="btn" id="s_sheetTest" type="button">🔌 Tester</button>
-              <button class="btn" id="s_sheetRetry" type="button">↻ Envoyer maintenant</button>
-              <button class="btn" id="s_sheetAll" type="button">↗ Reporter les paiements de ${new Date().getFullYear()}</button>
-            </div>
           </div></details>
           <details class="panel fold" data-fold="temps" ${foldsOpen.has("temps") ? "open" : ""}><summary class="panel-head">Suivi du temps<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
             <div class="hint">${EMBEDDED ? "Reprendre les coordonnées saisies dans les anciens réglages de facturation (version 1.0)." : "Reprendre les coordonnées saisies dans les réglages de DG-Dev Gestion (fichier <code>%APPDATA%\\SuiviTemps\\suivitemps.db</code>)."}</div>
@@ -1841,7 +1694,6 @@ ${lines}
       </div>`;
     const root = $("#settingsForm");
     growAll(root);
-    $(".sheet-setup").addEventListener("toggle", () => growAll(root));
     root.addEventListener("input", (ev) => {
       const k = ev.target.dataset.s; if (!k) return;
       if (ev.target.tagName === "TEXTAREA") autoGrow(ev.target);
@@ -1852,10 +1704,6 @@ ${lines}
       const k = ev.target.dataset.s;
       if (k && ev.target.tagName === "SELECT") e[k] = ev.target.value;
       if (k === "naturesPerso") $("#s_natureOperation").innerHTML = natureOptions(e.natureOperation);
-      if (k === "sheetUrl") {
-        e.sheetUrl = e.sheetUrl.trim(); ev.target.value = e.sheetUrl;
-        if (e.sheetUrl && !/^https:\/\/script\.google\.com\//i.test(e.sheetUrl)) notify("L'adresse doit être celle de l'application Web du script : elle commence par https://script.google.com/");
-      }
       dirtyUI();
     });
     // Enregistrer / Annuler / Tout déplier
@@ -1874,30 +1722,6 @@ ${lines}
     $("#s_save").addEventListener("click", () => { commitSettings(); dirtyUI(); toast("Réglages enregistrés"); });
     $("#s_cancel").addEventListener("click", () => { setDraft = null; renderSettings(); toast("Modifications annulées"); });
     dirtyUI(); foldUI();
-    /* Les boutons qui envoient au Google Sheet utilisent les réglages enregistrés. */
-    const needSaved = () => { if (!settingsDirty()) return false; notify("Enregistrez d'abord vos réglages (bouton « Enregistrer » en haut).", { tone: "info", title: "Réglages non enregistrés" }); return true; };
-    $("#s_copyScript").addEventListener("click", () => {
-      const done = () => toast("Script copié : collez-le dans Apps Script");
-      if (navigator.clipboard) navigator.clipboard.writeText(sheetScript()).then(done).catch(() => selectScript());
-      else selectScript();
-    });
-    const selectScript = () => { const r = document.createRange(); r.selectNodeContents($("#s_script")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); toast("Script sélectionné : Ctrl+C pour le copier"); };
-    $("#s_sheetTest").addEventListener("click", () => {
-      if (needSaved()) return;
-      if (!sheetOn()) { notify("Collez d'abord l'adresse de l'application Web du script (https://script.google.com/…/exec)."); return; }
-      sheetPost({ action: "ping" }).then((r) => notify("Les paiements seront reportés dans l'onglet « Encaissements » du fichier « " + (r.fichier || "Google Sheet") + " ».", { tone: "info", title: "Connexion réussie" })).catch((err) => notify("Connexion impossible : " + err.message));
-    });
-    $("#s_sheetRetry").addEventListener("click", () => { if (!store.sheetQueue.length) toast("Rien en attente"); else sheetFlush(); });
-    $("#s_sheetAll").addEventListener("click", async () => {
-      if (needSaved()) return;
-      if (!sheetOn()) { notify("Collez d'abord l'adresse de l'application Web du script."); return; }
-      const y = String(new Date().getFullYear());
-      const list = store.docs.filter((d) => (d.type === "facture" || d.type === "avoir") && d.statut === "payee" && d.paiement && String(d.paiement.date).startsWith(y));
-      if (!list.length) { toast("Aucun paiement enregistré en " + y); return; }
-      if (!(await ask("Reporter " + list.length + " paiement(s) de " + y + " ?", "Les lignes de ces documents seront écrites dans l'onglet « Encaissements ». Celles qui y sont déjà (même n° de facture) sont remplacées, pas dupliquées.", { ok: "Reporter" }))) return;
-      list.forEach((d) => { store.sheetQueue = store.sheetQueue.filter((q) => q.numero !== d.numero).concat([{ action: "add", numero: d.numero, rows: sheetRows(d) }]); });
-      save(true); $("#s_sheetState").innerHTML = sheetStateHTML(); sheetFlush();
-    });
     $("#s_logo").addEventListener("change", function () {
       const file = this.files[0]; if (!file) return;
       resizeImage(file, 480).then((url) => { e.logo = url; $("#s_logoPrev").src = url; dirtyUI(); });
@@ -2251,10 +2075,9 @@ ${lines}
         route();
         queued.forEach(billProject);
         queued = [];
-        sheetFlush(true);
       })
       .catch((e) => {
         app.innerHTML = `<div class="notice err">Impossible de lire les données de facturation : ${esc(e.message)}</div>`;
       });
-  } else { route(); sheetFlush(true); }
+  } else { route(); }
 })();

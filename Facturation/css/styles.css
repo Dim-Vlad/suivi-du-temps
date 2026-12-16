@@ -19,6 +19,12 @@
   --radius:10px;
   --sans:"Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;
   --scroll:#c3c8d4; --scroll-hover:#9ba2b4;
+  /* Palette joyeuse (KPI, titres de cadres, jauges) */
+  --c-teal:#17806e; --c-sky:#2f74d0; --c-sun:#d98e04; --c-coral:#e05a3a; --c-violet:#7a54d0; --c-pink:#cf4a86;
+  --on-accent:#fff;
+  --shadow:0 1px 2px rgba(29,31,59,.05),0 8px 24px -12px rgba(29,31,59,.18);
+  --shadow-hover:0 2px 4px rgba(29,31,59,.06),0 14px 30px -12px rgba(29,31,59,.25);
+  --glow-a:rgba(32,160,138,.16); --glow-b:rgba(122,84,208,.12); --glow-c:rgba(240,160,32,.10);
   color-scheme:light;
 }
 @media (prefers-color-scheme: dark){
@@ -28,6 +34,11 @@
     --accent:#3fbfa6; --accent-dark:#2fa58e; --accent-soft:#1c3330;
     --danger:#e07070; --warn:#e0a640; --ok:#3fbfa6;
     --scroll:#363a4e; --scroll-hover:#4a4f68;
+    --c-teal:#3fbfa6; --c-sky:#6ea8f5; --c-sun:#f2c14e; --c-coral:#f48a6c; --c-violet:#a98cf5; --c-pink:#f07fb2;
+    --on-accent:#0c1f1b;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.6);
+    --shadow-hover:0 2px 4px rgba(0,0,0,.35),0 16px 34px -14px rgba(0,0,0,.7);
+    --glow-a:rgba(63,191,166,.13); --glow-b:rgba(169,140,245,.11); --glow-c:rgba(242,193,78,.06);
     color-scheme:dark;
   }
 }
@@ -201,11 +212,7 @@ textarea{resize:vertical; min-height:44px; overflow:hidden}
 .notice{padding:10px 12px; border-radius:8px; background:var(--accent-soft); font-size:13px}
 .notice.warn{background:rgba(168,106,0,.1)}
 .notice.err{background:rgba(178,58,58,.1); color:var(--danger)}
-/* Réglages › Suivi financier : mise en place du script Google */
-.sheet-setup{display:flex; flex-direction:column; gap:8px; min-width:0; max-width:100%}
-.sheet-setup summary{cursor:pointer; font-weight:600; font-size:13px}
-.sheet-setup ol{margin:8px 0; padding-left:20px; display:flex; flex-direction:column; gap:4px}
-.sheet-script{max-height:220px; max-width:100%; min-width:0; overflow:auto; margin:0 0 8px; padding:10px; font:11.5px/1.45 Consolas,monospace; background:var(--field); border:1px solid var(--line); border-radius:6px; white-space:pre; user-select:text}
+/* Code en ligne (réglages) */
 code{font-family:Consolas,monospace; font-size:12.5px; background:var(--field); padding:1px 5px; border-radius:4px; border:1px solid var(--line)}
 
 /* ====== Boîtes de dialogue (confirmations, messages) ====== */
@@ -231,6 +238,100 @@ code{font-family:Consolas,monospace; font-size:12.5px; background:var(--field); 
 @media (prefers-reduced-motion:reduce){.dlg-back,.dlg{animation:none}}
 
 .toast{position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--ink); color:var(--panel); padding:10px 16px; border-radius:8px; font-weight:600; z-index:60; box-shadow:0 8px 24px rgba(0,0,0,.2)}
+
+/* =====================================================================
+   Habillage « joyeux » : fond lumineux, cadres arrondis et ombrés, couleurs
+   par carte. Toutes les teintes viennent des variables, valables en clair et en sombre.
+   Le document A4 (.facture) et l'impression ne sont pas concernés.
+   ===================================================================== */
+body{
+  background:
+    radial-gradient(1100px 560px at -5% -12%, var(--glow-a), transparent 62%),
+    radial-gradient(900px 520px at 105% -6%, var(--glow-b), transparent 60%),
+    radial-gradient(900px 600px at 50% 115%, var(--glow-c), transparent 62%),
+    var(--bg);
+  background-attachment:fixed;
+}
+/* Barre d'outils : verre dépoli + ombre douce */
+.toolbar{background:color-mix(in srgb, var(--panel) 82%, transparent); backdrop-filter:blur(12px) saturate(1.4);
+  border-bottom:1px solid color-mix(in srgb, var(--line) 60%, transparent); box-shadow:0 6px 20px -14px rgba(29,31,59,.35)}
+.nav a{border-radius:999px; padding:7px 14px; transition:background .15s, color .15s}
+.nav a:hover{background:var(--accent-soft); color:var(--accent)}
+.nav a.active{color:var(--on-accent); background:linear-gradient(135deg, var(--c-teal), color-mix(in srgb, var(--c-teal) 70%, var(--c-sky))); box-shadow:0 4px 12px -4px color-mix(in srgb, var(--c-teal) 60%, transparent)}
+
+/* Titres de page : petite barre d'accent à gauche */
+.page-head h2{display:flex; align-items:center; gap:10px; color:var(--ink); font-size:22px; font-weight:800; letter-spacing:-.2px}
+.page-head h2::before{content:""; flex:none; width:6px; height:24px; border-radius:999px; background:var(--accent)}
+.page-head.sticky{background:color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter:blur(10px)}
+
+/* Boutons */
+.btn{border-radius:10px; transition:transform .12s, box-shadow .15s, border-color .15s, background .15s; background:var(--panel)}
+.btn:hover:not(:disabled){transform:translateY(-1px); box-shadow:0 4px 12px -6px color-mix(in srgb, var(--accent) 55%, transparent)}
+.btn:active:not(:disabled){transform:none}
+.btn-primary{background:linear-gradient(135deg, color-mix(in srgb, var(--accent) 85%, var(--c-sky)), var(--accent)); color:var(--on-accent); border-color:transparent}
+.btn-primary:hover{background:linear-gradient(135deg, var(--accent), var(--accent-dark)); border-color:transparent}
+.btn-danger:hover:not(:disabled){box-shadow:0 4px 12px -6px color-mix(in srgb, var(--danger) 60%, transparent)}
+.icon-btn{border-radius:10px; background:var(--panel)}
+
+/* Cadres */
+.panel{--hc:var(--c-teal); border-radius:16px; border-color:color-mix(in srgb, var(--line) 70%, transparent); box-shadow:var(--shadow)}
+.panel-head{
+  text-transform:none; letter-spacing:0; font-size:14px; color:var(--ink); padding:12px 16px;
+  background:linear-gradient(90deg, color-mix(in srgb, var(--hc) 11%, var(--panel)), var(--panel) 70%);
+  border-bottom-color:color-mix(in srgb, var(--hc) 18%, var(--line));
+}
+.panel-head::before{content:""; flex:none; width:10px; height:10px; border-radius:50%; background:var(--hc); box-shadow:0 0 0 4px color-mix(in srgb, var(--hc) 20%, transparent)}
+/* Une couleur par section des réglages */
+details.fold{--hc:var(--c-sky)}
+details.fold[data-fold="banque"]{--hc:var(--c-sky)}
+details.fold[data-fold="seuils"]{--hc:var(--c-sun)}
+details.fold[data-fold="temps"]{--hc:var(--c-violet)}
+details.fold[data-fold="sauvegarde"]{--hc:var(--c-pink)}
+/* Dans les grilles à deux colonnes, la 2e colonne prend une autre teinte */
+.grid2 > .panel:nth-child(2n){--hc:var(--c-violet)}
+.fold-btn{border-radius:999px; border-color:transparent; background:color-mix(in srgb, var(--hc) 14%, var(--panel)); color:color-mix(in srgb, var(--hc) 80%, var(--ink))}
+.seuil-grp{color:var(--hc, var(--accent)); letter-spacing:.4px}
+
+/* Champs */
+input,textarea,select{border-radius:10px; transition:border-color .15s, box-shadow .15s}
+input:focus,textarea:focus,select:focus{outline:0; border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent)}
+.line{border-radius:14px}
+
+/* Cartes chiffrées : une couleur chacune */
+.kpi{--kc:var(--c-teal); position:relative; overflow:hidden; border-radius:16px; border-color:color-mix(in srgb, var(--line) 70%, transparent);
+  background:linear-gradient(155deg, color-mix(in srgb, var(--kc) 12%, var(--panel)), var(--panel) 62%); box-shadow:var(--shadow); transition:transform .15s, box-shadow .15s}
+.kpi:hover{transform:translateY(-2px); box-shadow:var(--shadow-hover)}
+.kpi::before{content:""; position:absolute; left:0; top:0; right:0; height:4px; background:linear-gradient(90deg, var(--kc), color-mix(in srgb, var(--kc) 45%, var(--c-sky)))}
+.kpi:nth-child(5n+2){--kc:var(--c-sky)}
+.kpi:nth-child(5n+3){--kc:var(--c-sun)}
+.kpi:nth-child(5n+4){--kc:var(--c-violet)}
+.kpi:nth-child(5n+5){--kc:var(--c-pink)}
+.kpi .k-lbl{color:color-mix(in srgb, var(--kc) 70%, var(--muted)); text-transform:none; letter-spacing:0; font-size:12.5px}
+.kpi .k-val{color:color-mix(in srgb, var(--kc) 55%, var(--ink)); font-size:26px}
+
+/* Jauges */
+.meter{height:10px; border-radius:999px; border:0; background:color-mix(in srgb, var(--ink) 8%, transparent)}
+.meter > span{border-radius:999px; background:linear-gradient(90deg, var(--c-teal), var(--c-sky))}
+.meter.warn > span{background:linear-gradient(90deg, var(--c-sun), var(--c-coral))}
+.meter.over > span{background:linear-gradient(90deg, var(--c-coral), var(--danger))}
+
+/* Tableaux */
+.table{background:transparent}
+.table th{background:color-mix(in srgb, var(--hc, var(--accent)) 7%, var(--panel)); color:color-mix(in srgb, var(--hc, var(--accent)) 55%, var(--muted))}
+.table tr.click:hover td{background:color-mix(in srgb, var(--accent) 8%, transparent)}
+.taux-table{border-radius:12px}
+
+/* Badges pleins et doux */
+.badge{border-color:transparent; background:color-mix(in srgb, currentColor 14%, transparent); padding:3px 10px}
+
+/* Messages */
+.notice{border-radius:12px; border-left:4px solid var(--accent)}
+.notice.warn{border-left-color:var(--warn); background:color-mix(in srgb, var(--warn) 12%, transparent)}
+.notice.err{border-left-color:var(--danger); background:color-mix(in srgb, var(--danger) 12%, transparent)}
+.toast{background:linear-gradient(135deg, var(--c-teal), color-mix(in srgb, var(--c-teal) 50%, var(--c-violet))); color:#fff; border-radius:12px; box-shadow:0 12px 30px -10px color-mix(in srgb, var(--c-teal) 60%, transparent)}
+.modal,.dlg{border-radius:18px}
+
+@media (prefers-reduced-motion:reduce){ .btn,.kpi,.nav a{transition:none} .btn:hover:not(:disabled),.kpi:hover{transform:none} }
 
 /* ====== Aperçu document (papier A4) ====== */
 .paper-scroll{overflow:auto}

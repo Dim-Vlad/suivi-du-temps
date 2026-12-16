@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
-using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -203,7 +202,6 @@ public partial class BillingWindow : Window
                 "openFolder" => OpenFolder((string?)p["kind"]),
                 "chooseFolder" => ChooseFolder((string?)p["kind"]),
                 "resetFolder" => ResetFolder((string?)p["kind"]),
-                "sheetPost" => await SheetPostAsync((string?)p["url"], (string?)p["body"]),
                 _ => throw new InvalidOperationException("Méthode inconnue : " + method)
             };
             Reply(new JsonObject { ["id"] = id, ["result"] = JsonSerializer.SerializeToNode(result) });
@@ -332,27 +330,6 @@ public partial class BillingWindow : Window
 
     // La page enregistre d'abord ses données (save(true)) avant d'appeler backupNow.
     private string BackupNowRpc() => BackupService.BackupNow(_repo);
-
-    // ---------------- Suivi financier : script Google (Apps Script) du fichier Google Sheet ----------------
-
-    private static readonly HttpClient SheetHttp = new() { Timeout = TimeSpan.FromSeconds(40) };
-
-    private static async Task<string> SheetPostAsync(string? url, string? body)
-    {
-        // Seule une application Web Apps Script est acceptée (adresse saisie dans les Réglages).
-        if (url is null || !Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)
-            || uri.Scheme != Uri.UriSchemeHttps || !uri.Host.Equals("script.google.com", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("adresse de script Google invalide");
-        using var content = new StringContent(body ?? "{}", Encoding.UTF8, "text/plain");
-        try
-        {
-            using var res = await SheetHttp.PostAsync(uri, content);
-            if (!res.IsSuccessStatusCode) throw new InvalidOperationException("Google a répondu " + (int)res.StatusCode);
-            return await res.Content.ReadAsStringAsync();
-        }
-        catch (HttpRequestException ex) { throw new InvalidOperationException("pas de connexion (" + ex.Message + ")"); }
-        catch (TaskCanceledException) { throw new InvalidOperationException("délai dépassé"); }
-    }
 
     /// <summary>Choix du dossier des sauvegardes ou des archives PDF ; renvoie le nouveau dossier, ou null si annulé.</summary>
     private string? ChooseFolder(string? kind)
