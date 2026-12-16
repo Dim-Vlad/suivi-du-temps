@@ -6,7 +6,7 @@ using TimeTracker.Models;
 namespace TimeTracker.Data;
 
 /// <summary>
-/// Accès SQLite. Base locale dans %APPDATA%\SuiviTemps\suivitemps.db.
+/// Accès SQLite. Base locale suivitemps.db, dans %APPDATA%\SuiviTemps ou le dossier choisi dans les Réglages.
 /// </summary>
 public class Repository
 {
@@ -16,11 +16,10 @@ public class Repository
 
     public Repository()
     {
-        var dir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "SuiviTemps");
-        Directory.CreateDirectory(dir);
-        DbPath = Path.Combine(dir, "suivitemps.db");
+        // Dossier des données : %APPDATA%\SuiviTemps ou celui choisi dans les Réglages
+        // (un déplacement demandé est fait ici, avant l'ouverture de la base).
+        var dir = Services.DataLocation.Resolve();
+        DbPath = Path.Combine(dir, Services.DataLocation.DbFileName);
         _connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
         Init();
     }

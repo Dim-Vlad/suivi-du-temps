@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -14,6 +15,9 @@ public partial class SettingsDialog : Window
 
     /// <summary>Vrai si l'utilisateur a restauré une base (la fenêtre principale doit recharger).</summary>
     public bool DatabaseRestored { get; private set; }
+
+    /// <summary>Vrai si l'utilisateur a demandé un redémarrage pour déplacer le dossier des données.</summary>
+    public bool RestartRequested { get; private set; }
 
     public SettingsDialog(Repository repo)
     {
@@ -32,7 +36,95 @@ public partial class SettingsDialog : Window
         AutostartBox.IsChecked = AutostartService.IsEnabled();
         TrayBox.IsChecked = _repo.GetSetting(SettingKeys.Tray) == "1";
         HotkeyBox.Text = _repo.GetSetting(SettingKeys.Hotkey) ?? "";
+        ShowDataDir();
         _loading = false;
+    }
+
+    // ---------------- Dossier des données ----------------
+
+    private void ShowDataDir()
+    {
+        DataDirBox.Text = DataLocation.CurrentDir;
+        var pending = DataLocation.PendingDir;
+        DefaultDataDirBtn.IsEnabled = !DataLocation.IsDefault;
+        CancelMoveBtn.Visibility = pending is null ? Visibility.Collapsed : Visibility.Visible;
+        if (pending is not null)
+            DataDirHint.Text = $"Déplacement prévu au prochain démarrage vers :\n{pending}";
+    }
+
+    private void ChangeDataDir_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFolderDialog
+        {
+            Title = "Choisir le dossier des données",
+            InitialDirectory = Directory.Exists(DataLocation.CurrentDir) ? DataLocation.CurrentDir : ""
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        RequestMove(dlg.FolderName);
+    }
+
+    private void DefaultDataDir_Click(object sender, RoutedEventArgs e) => RequestMove(DataLocation.DefaultDir);
+
+    private void OpenDataDir_Click(object sender, RoutedEventArgs e)
+    {
+        try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{DataLocation.CurrentDir}\"") { UseShellExecute = true }); }
+        catch (Exception ex) { MessageDialog.Show("Impossible d'ouvrir le dossier :\n" + ex.Message, "Réglages", MessageBoxButton.OK, MessageBoxImage.Error); }
+    }
+
+    private void CancelMove_Click(object sender, RoutedEventArgs e)
+    {
+        DataLocation.CancelMove();
+        DataDirHint.Text = "Déplacement annulé : les données restent dans le dossier actuel.";
+        ShowDataDir();
+    }
+
+    /// <summary>Vérifie le dossier choisi, note le déplacement et propose de redémarrer.</summary>
+    private void RequestMove(string dir)
+    {
+        if (DataLocation.SamePath(dir, DataLocation.CurrentDir))
+        {
+            MessageDialog.Show("Les données sont déjà dans ce dossier.", "Réglages");
+            return;
+        }
+
+        var cloud = DataLocation.SyncWarning(dir);
+        if (cloud is not null && MessageDialog.Show(
+                $"Ce dossier semble synchronisé par {cloud}.\n" +
+                "La synchronisation peut copier la base pendant que l'application l'écrit, ou créer des fichiers « en conflit » si deux PC l'utilisent : vous risquez de perdre des données.\n\n" +
+                "Pour garder une copie dans le cloud, préférez le dossier des sauvegardes (🧾 Facturation › Réglages).",
+                "Dossier des données", MessageBoxButton.YesNo, MessageBoxImage.Warning, "Choisir quand même", "Annuler") != MessageBoxResult.Yes)
+            return;
+
+        bool useExisting = false;
+        if (DataLocation.HasDatabase(dir))
+        {
+            var r = MessageDialog.Show(
+                "Ce dossier contient déjà une base DG-Dev Gestion.\n" +
+                "• Utiliser cette base : l'application reprend les données de ce dossier (vos données actuelles restent où elles sont).\n" +
+                "• Y copier mes données : la base du dossier est mise de côté sous un autre nom (pas supprimée), puis remplacée par vos données actuelles.",
+                "Dossier des données", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, "Utiliser cette base", "Y copier mes données");
+            if (r == MessageBoxResult.Cancel) return;
+            useExisting = r == MessageBoxResult.Yes;
+        }
+
+        try { DataLocation.RequestMove(dir, useExisting); }
+        catch (Exception ex)
+        {
+            MessageDialog.Show("Impossible d'utiliser ce dossier :\n" + ex.Message, "Réglages", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+        ShowDataDir();
+
+        var now = MessageDialog.Show(
+            "Redémarrer maintenant ?\n" +
+            "Le dossier des données change au redémarrage de l'application, avant l'ouverture de la base. Un chrono en cours sera arrêté et enregistré.",
+            "Dossier des données", MessageBoxButton.YesNo, MessageBoxImage.Question, "Redémarrer", "Plus tard");
+        if (now == MessageBoxResult.Yes)
+        {
+            if (!Save()) return;
+            RestartRequested = true;
+            Close();
+        }
     }
 
     private void LightTheme_Changed(object sender, RoutedEventArgs e)

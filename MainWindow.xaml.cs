@@ -32,6 +32,7 @@ public partial class MainWindow : Window
     private TrayService? _tray;
     private HotkeyService? _hotkey;
     private bool _reallyClose;
+    private bool _restartAfterClose; // relancer après fermeture (changement du dossier des données)
 
     public MainWindow()
     {
@@ -671,6 +672,15 @@ public partial class MainWindow : Window
         var dlg = new SettingsDialog(_repo) { Owner = this };
         dlg.ShowDialog();
 
+        if (dlg.RestartRequested)
+        {
+            // Le dossier des données change au démarrage : on ferme pour de bon puis on relance.
+            _restartAfterClose = true;
+            _reallyClose = true;
+            Close();
+            return;
+        }
+
         if (dlg.DatabaseRestored)
         {
             StopActive(reload: false);
@@ -735,6 +745,16 @@ public partial class MainWindow : Window
         StopActive(reload: false);
         _hotkey?.Dispose();
         _tray?.Dispose();
+        if (_restartAfterClose)
+        {
+            // Relance une fois l'application fermée et la base libérée.
+            System.Windows.Application.Current.Exit += (_, _) =>
+            {
+                Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+                var exe = Environment.ProcessPath;
+                if (exe is not null) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true });
+            };
+        }
     }
 
     // ---------------- Utilitaires ----------------

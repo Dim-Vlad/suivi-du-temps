@@ -55,6 +55,28 @@
                 <Border Style="{StaticResource SectionCard}" Margin="0,0,0,16">
                     <StackPanel>
                         <TextBlock Text="Base de données" FontWeight="SemiBold" Foreground="{DynamicResource Text}" Margin="0,0,0,12"/>
+
+                        <!-- Dossier des données : déplacé au prochain démarrage (voir Services/DataLocation.cs) -->
+                        <TextBlock Text="Dossier des données" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
+                        <TextBox x:Name="DataDirBox" IsReadOnly="True" Margin="0,0,0,8"/>
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Content="Changer…" Click="ChangeDataDir_Click"/>
+                            <Button Grid.Column="2" Content="Ouvrir" Click="OpenDataDir_Click"/>
+                            <Button Grid.Column="4" x:Name="DefaultDataDirBtn" Content="Par défaut" Click="DefaultDataDir_Click"/>
+                        </Grid>
+                        <TextBlock x:Name="DataDirHint" Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"
+                                   Text="La base (suivi du temps et facturation) est déplacée au redémarrage de l'application, après vérification de la copie. Évitez les dossiers OneDrive, Google Drive ou Dropbox : la synchronisation peut abîmer une base en cours d'utilisation."/>
+                        <Button x:Name="CancelMoveBtn" Content="Annuler le déplacement" Click="CancelMove_Click"
+                                HorizontalAlignment="Left" Margin="0,8,0,0" Visibility="Collapsed"/>
+
+                        <Separator Margin="0,14,0,14" Background="{DynamicResource Border}"/>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>

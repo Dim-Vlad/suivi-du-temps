@@ -73,6 +73,9 @@ requise.
 
 ### 💾 Données
 - Base **SQLite** locale : `%APPDATA%\SuiviTemps\suivitemps.db`.
+- **Dossier des données** modifiable (Réglages › Base de données) : la base est déplacée au
+  redémarrage, après vérification de la copie ; l'ancienne est gardée sous un autre nom. Un
+  avertissement s'affiche pour les dossiers OneDrive, Google Drive ou Dropbox.
 - **Sauvegarde automatique** quotidienne de la base (30 dernières gardées) dans
   `Documents\DG-Dev Gestion\Sauvegardes`, plus une sauvegarde à la demande (Facturation › Réglages).
 - **Archive PDF** automatique de chaque document émis dans `Documents\DG-Dev Gestion\Archives\<année>`.
