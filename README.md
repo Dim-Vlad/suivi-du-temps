@@ -9,7 +9,7 @@ active + détection d'inactivité). Stockage **100 % local** en SQLite, aucune c
 requise.
 
 > 💡 Vous cherchez juste à **utiliser** l'application ? Téléchargez l'installeur prêt à l'emploi
-> depuis la page **[Releases](../../releases)** (`DGDevGestion-Setup-1.5.2.exe`).
+> depuis la page **[Releases](../../releases)** (`DGDevGestion-Setup-1.5.3.exe`).
 
 ---
 
@@ -55,6 +55,8 @@ requise.
 - **Seuils** du micro-entrepreneur suivis au tableau de bord pour deux activités (services, et
   total ventes + services).
 - Dossiers de **sauvegarde** et d'**archives PDF** au choix (clé USB, dossier synchronisé…).
+- **Repartir à zéro** après les essais : efface documents, achats et suivi financier (clients et
+  prestations au choix), garde les réglages, avec sauvegarde automatique juste avant.
 - La fenêtre suit le thème **clair / sombre** de l'application.
 
 ### 📊 Tableau de bord & exports
@@ -79,7 +81,7 @@ requise.
 
 ## 💻 Installation (utilisateur)
 
-1. Télécharger **`DGDevGestion-Setup-1.5.2.exe`** depuis les [Releases](../../releases).
+1. Télécharger **`DGDevGestion-Setup-1.5.3.exe`** depuis les [Releases](../../releases).
 2. Double-cliquer dessus. Windows peut afficher « Windows a protégé votre ordinateur »
    (SmartScreen), car l'application n'est pas signée par un éditeur commercial →
    **Informations complémentaires** → **Exécuter quand même**.
@@ -121,7 +123,7 @@ Prérequis : avoir exécuté `publish.ps1`, puis [Inno Setup 6](https://jrsoftwa
 ```powershell
 iscc installer.iss
 ```
-Résultat : `Output\DGDevGestion-Setup-1.5.2.exe`.
+Résultat : `Output\DGDevGestion-Setup-1.5.3.exe`.
 
 ---
 

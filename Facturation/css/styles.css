@@ -333,6 +333,10 @@ input:focus,textarea:focus,select:focus{outline:0; border-color:var(--accent); b
 
 @media (prefers-reduced-motion:reduce){ .btn,.kpi,.nav a{transition:none} .btn:hover:not(:disabled),.kpi:hover{transform:none} }
 
+.reset-zone { display:flex; align-items:center; gap:14px; justify-content:space-between; margin-top:18px; padding:12px 14px; border:1px dashed color-mix(in srgb, var(--danger) 45%, transparent); border-radius:12px; background:color-mix(in srgb, var(--danger) 5%, transparent); }
+.reset-zone .hint { margin-top:2px; }
+.reset-zone .btn { flex:none; }
+
 /* ====== Aperçu document (papier A4) ====== */
 .paper-scroll{overflow:auto}
 .facture{

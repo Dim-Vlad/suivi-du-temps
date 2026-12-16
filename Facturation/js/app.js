@@ -1792,6 +1792,10 @@ ${lines}
               <button class="btn ${EMBEDDED ? "" : "btn-primary"}" id="s_export" type="button">⬇ Exporter (JSON)</button>
               <label class="btn" style="margin:0; color:var(--ink)">⬆ Restaurer un export…<input type="file" id="s_import" accept=".json,application/json" hidden></label>
             </div>
+            <div class="reset-zone">
+              <div><b>Repartir à zéro</b><div class="hint">Efface les factures, devis, avoirs, achats et le suivi financier (par exemple après vos essais). Vos réglages sont gardés. Une sauvegarde est faite juste avant.</div></div>
+              <button class="btn btn-danger" id="s_reset" type="button">Repartir à zéro…</button>
+            </div>
           </div></details>
         </div>
       </div>`;
@@ -1854,6 +1858,7 @@ ${lines}
       $("#s_bkDef").addEventListener("click", () => pick("backups", true));
       $("#s_arDef").addEventListener("click", () => pick("archives", true));
     }
+    $("#s_reset").addEventListener("click", () => resetData());
     $("#s_import").addEventListener("change", function () {
       const file = this.files[0]; if (!file) return;
       file.text().then(async (txt) => {
@@ -1886,6 +1891,49 @@ ${lines}
         resolve(cv.toDataURL("image/png"));
       };
       r.readAsDataURL(file);
+    });
+  }
+
+  /* =================== Repartir à zéro =================== */
+  /* Efface les documents et le suivi (essais avant la vraie activité). Les réglages restent ;
+     clients et prestations au choix. Une sauvegarde est faite avant, sinon rien n'est effacé. */
+  function resetData() {
+    const n = (k) => store.docs.filter((d) => d.type === k).length;
+    const plural = (c, w) => c + " " + w + (c > 1 ? "s" : "");
+    const emis = store.docs.filter((d) => d.statut !== "brouillon").length;
+    const lines = [plural(n("facture"), "facture"), n("devis") + " devis", plural(n("avoir"), "avoir"), plural(store.achats.length, "achat")];
+    const back = openModal("Repartir à zéro", `
+      <p style="margin-top:0">Seront effacés : <b>${lines.join(", ")}</b>, ainsi que le suivi financier (virements, réserve, soldes de départ).</p>
+      ${emis ? `<div class="notice warn" style="margin-bottom:12px">${plural(emis, "document")} émis seront effacés. À faire seulement s'il s'agit d'essais : une fois votre activité lancée, une facture émise doit être conservée.</div>` : ""}
+      <label class="check"><input type="checkbox" id="rzClients" checked> Garder les clients (${store.clients.length})</label>
+      <label class="check"><input type="checkbox" id="rzPrest" checked> Garder le catalogue de prestations (${store.prestations.length})</label>
+      <div class="hint" style="margin-top:10px">Conservés : coordonnées de l'émetteur, banque, taux, plafonds et autres réglages. Les heures du suivi du temps ne sont pas touchées : celles qui avaient été facturées redeviennent « à facturer ».</div>
+      <label style="margin-top:14px; display:block">Pour confirmer, tapez <b>EFFACER</b></label>
+      <input id="rzConfirm" autocomplete="off" placeholder="EFFACER">`,
+      `<button class="btn" data-close>Annuler</button><button class="btn btn-solid-danger" id="rzGo" disabled>Sauvegarder puis tout effacer</button>`);
+    const go2 = $("#rzGo"), inp = $("#rzConfirm");
+    inp.addEventListener("input", () => { go2.disabled = inp.value.trim().toUpperCase() !== "EFFACER"; });
+    inp.focus();
+    go2.addEventListener("click", async () => {
+      const keepClients = $("#rzClients").checked, keepPrest = $("#rzPrest").checked;
+      go2.disabled = true; go2.textContent = "Sauvegarde…";
+      try {
+        save(true);
+        if (EMBEDDED) await rpc("backupNow");
+        else {
+          const path = await saveText("facturation-dg-dev-avant-remise-a-zero-" + todayISO() + ".json", JSON.stringify(store, null, 2), "application/json", "Sauvegarde JSON (*.json)|*.json");
+          if (!path) { go2.textContent = "Sauvegarder puis tout effacer"; go2.disabled = false; return; }
+        }
+      } catch (err) {
+        closeModal(); notify("Sauvegarde impossible : " + err.message + "\n\nRien n'a été effacé."); return;
+      }
+      store.docs = []; store.achats = []; store.suivi = {}; store.sheetQueue = [];
+      if (!keepClients) store.clients = [];
+      if (!keepPrest) store.prestations = [];
+      store.lastBackup = new Date().toISOString();
+      save(true); closeModal();
+      toast("Données effacées : vous repartez à zéro");
+      go("#/tableau-de-bord");
     });
   }
 
