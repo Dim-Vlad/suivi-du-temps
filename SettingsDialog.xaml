@@ -43,7 +43,7 @@
                         <CheckBox x:Name="AutostartBox" Content="Démarrer automatiquement avec Windows"
                                   Foreground="{DynamicResource Text}" Margin="0,0,0,10"/>
 
-                        <CheckBox x:Name="TrayBox" Content="Fermer réduit dans la zone de notification (icône près de l'horloge)"
+                        <CheckBox x:Name="TrayBox" Content="Réduire le Suivi du temps dans la zone de notification (icône près de l'horloge)"
                                   Foreground="{DynamicResource Text}" Margin="0,0,0,16"/>
 
                         <TextBlock Text="Raccourci clavier global (démarrer / arrêter)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>

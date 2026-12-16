@@ -1,9 +1,11 @@
 ===========================================
-   DG-DEV GESTION  —  version 1.1.0
+   DG-DEV GESTION  —  version 1.6.0
 ===========================================
 
-Application Windows de gestion de l'EI DG-Dev : suivi du temps de travail et facturation
-(devis, factures et avoirs dans la fenetre "Facturation").
+Application Windows de gestion de l'EI DG-Dev : facturation et suivi du temps de travail.
+Au lancement s'ouvre le "Gestionnaire de facturation" (clients, devis, factures, avoirs).
+Son bouton "Suivi du temps" affiche le chronometre ; chaque projet y est rattache a un
+client cree dans le Gestionnaire. Fermer le Gestionnaire quitte l'application.
 
 
 -------------------------------------------

@@ -17,23 +17,29 @@ public partial class ProjectDialog : Window
     public double? BudgetHours { get; private set; }
     public decimal? BudgetAmount { get; private set; }
     public int RoundingMinutes { get; private set; }
-    public string? ClientName { get; private set; }
-    public string? ClientAddress { get; private set; }
-    public string? ClientSiret { get; private set; }
-    public string? ClientVat { get; private set; }
-    public string? ClientEmail { get; private set; }
+    /// <summary>Fiche client choisie (null = aucun client).</summary>
+    public BillingClient? Client { get; private set; }
     public string? OrderRef { get; private set; }
     public string? QuoteRef { get; private set; }
 
-    public ProjectDialog()
+    /// <summary>Élément « aucun client » de la liste.</summary>
+    private const string NoClient = "(aucun client)";
+
+    /// <summary>Client du projet supprimé de la facturation : élément affiché, et ses vraies données.</summary>
+    private BillingClient? _orphanItem, _orphan;
+
+    /// <param name="clients">Fiches clients du Gestionnaire de facturation.</param>
+    public ProjectDialog(IReadOnlyList<BillingClient> clients)
     {
         InitializeComponent();
         SourceInitialized += (_, _) => TitleBar.ApplyDark(this); // barre de titre assortie au fond
+        FillClients(clients, null);
         NameBox.Focus();
     }
 
-    public ProjectDialog(Project existing) : this()
+    public ProjectDialog(Project existing, IReadOnlyList<BillingClient> clients) : this(clients)
     {
+        FillClients(clients, existing);
         DialogTitle.Text = "Modifier le projet";
         NameBox.Text = existing.Name;
         RateBox.Text = existing.HourlyRate > 0
@@ -47,14 +53,42 @@ public partial class ProjectDialog : Window
             : "";
         ProcBox.Text = existing.AutoProcesses ?? "";
         TitleBox.Text = existing.AutoTitle ?? "";
-        ClientNameBox.Text = existing.ClientName ?? "";
-        ClientAddressBox.Text = existing.ClientAddress ?? "";
-        ClientSiretBox.Text = existing.ClientSiret ?? "";
-        ClientVatBox.Text = existing.ClientVat ?? "";
-        ClientEmailBox.Text = existing.ClientEmail ?? "";
         OrderRefBox.Text = existing.OrderRef ?? "";
         QuoteRefBox.Text = existing.QuoteRef ?? "";
         SelectRounding(existing.RoundingMinutes);
+    }
+
+    /// <summary>
+    /// Remplit la liste des clients et sélectionne celui du projet. Un client supprimé entre-temps
+    /// de la facturation reste proposé (dernière copie connue) pour ne pas être perdu sans le vouloir.
+    /// </summary>
+    private void FillClients(IReadOnlyList<BillingClient> clients, Project? existing)
+    {
+        var items = new List<object> { NoClient };
+        items.AddRange(clients);
+        object selected = NoClient;
+        if (existing?.ClientId is { } id)
+        {
+            var c = clients.FirstOrDefault(x => x.Id == id);
+            if (c is null)
+            {
+                _orphan = new BillingClient(id, existing.ClientName ?? "Client", "",
+                    existing.ClientAddress ?? "", existing.ClientSiret ?? "", existing.ClientVat ?? "", existing.ClientEmail ?? "");
+                c = _orphanItem = _orphan with { Nom = _orphan.Nom + " (supprimé de la facturation)" };
+                items.Add(c);
+            }
+            selected = c;
+        }
+        ClientBox.ItemsSource = items;
+        ClientBox.SelectedItem = selected;
+        if (clients.Count == 0)
+            ClientSummary.Text = "Aucun client pour l'instant : créez-le d'abord dans le Gestionnaire de facturation.";
+    }
+
+    private void ClientBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ClientBox.SelectedItem is BillingClient c) ClientSummary.Text = c.Summary;
+        else if (ClientBox.Items.Count > 1) ClientSummary.Text = "Le projet ne sera rattaché à aucun client.";
     }
 
     private void SelectRounding(int minutes)
@@ -133,11 +167,8 @@ public partial class ProjectDialog : Window
 
         RoundingMinutes = (RoundingBox.SelectedItem is ComboBoxItem it && it.Tag is string t && int.TryParse(t, out var rm)) ? rm : 0;
 
-        ClientName = Nullify(ClientNameBox.Text);
-        ClientAddress = Nullify(ClientAddressBox.Text);
-        ClientSiret = Nullify(ClientSiretBox.Text);
-        ClientVat = Nullify(ClientVatBox.Text);
-        ClientEmail = Nullify(ClientEmailBox.Text);
+        Client = ClientBox.SelectedItem as BillingClient;
+        if (Client is not null && ReferenceEquals(Client, _orphanItem)) Client = _orphan; // garde le vrai nom
         OrderRef = Nullify(OrderRefBox.Text);
         QuoteRef = Nullify(QuoteRefBox.Text);
 

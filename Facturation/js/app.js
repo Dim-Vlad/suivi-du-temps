@@ -444,6 +444,11 @@
 
   $("#btnNewFacture").addEventListener("click", () => go("#/doc/" + newDoc("facture").id));
   $("#btnNewDevis").addEventListener("click", () => go("#/doc/" + newDoc("devis").id));
+  if (EMBEDDED) {
+    const b = $("#btnTimeTracker");
+    b.hidden = false;
+    b.addEventListener("click", () => rpc("openTimeTracker").catch((e) => toast("⚠ " + e.message)));
+  }
 
   function newDoc(type, from) {
     const e = store.emetteur, date = todayISO();
@@ -2108,7 +2113,7 @@ ${lines}
     const cur = clientOf(doc);
     const wanted = importProject != null && projStats.find((x) => x.p.id === importProject);
     importProject = null;
-    const guess = wanted || projStats.find((x) => cur && (x.p.client_name || "").trim().toLowerCase() === cur.nom.trim().toLowerCase() && x.n) || projStats.find((x) => x.n) || projStats[0];
+    const guess = wanted || projStats.find((x) => cur && x.p.client_id === cur.id && x.n) || projStats.find((x) => cur && (x.p.client_name || "").trim().toLowerCase() === cur.nom.trim().toLowerCase() && x.n) || projStats.find((x) => x.n) || projStats[0];
     opt.projectId = guess ? guess.p.id : "";
 
     const body = `
@@ -2204,7 +2209,10 @@ ${lines}
   /* Retrouve (ou crée) la fiche client correspondant au client d'un projet. */
   function clientFromProject(p) {
     const name = (p.client_name || p.name || "").trim();
-    let c = store.clients.find((x) => x.nom.trim().toLowerCase() === name.toLowerCase());
+    // Projet rattaché à un client du Gestionnaire (v1.6) : on prend directement sa fiche.
+    let c = p.client_id && store.clients.find((x) => x.id === p.client_id);
+    if (c) return c;
+    c = store.clients.find((x) => x.nom.trim().toLowerCase() === name.toLowerCase());
     if (c) return c;
     c = {
       id: uid(), nom: name, type: "pro", contact: "",
@@ -2265,8 +2273,12 @@ ${lines}
     app.innerHTML = `<div class="empty">Chargement…</div>`;
     rpc("loadStore")
       .then((json) => {
-        if (json) { store = normalize(JSON.parse(json)); storeReady = true; return null; }
+        const data = json ? JSON.parse(json) : null;
+        if (data && !data.firstRun) { store = normalize(data); storeReady = true; return null; }
+        // Premier lancement. « firstRun » : l'application a seulement créé les fiches clients
+        // de vos projets existants (passage à la v1.6) ; on les garde et on complète le reste.
         store = defaults();
+        if (data && Array.isArray(data.clients)) store.clients = data.clients;
         storeReady = true;
         return loadTTFromHost().then(firstRunFromTT).catch(() => null).then(() => save(true));
       })

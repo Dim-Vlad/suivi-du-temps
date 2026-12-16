@@ -2,18 +2,28 @@
 
 _Anciennement « Suivi du temps » : les fichiers (`SuiviTemps.exe`, `%APPDATA%\SuiviTemps`) gardent ce nom, pour que les mises à jour conservent vos données._
 
-Application de bureau **Windows** (WPF / .NET 8, C#) pour mesurer le temps passé par projet,
-suivre son activité et **facturer ses heures** — devis, factures et avoirs dans la fenêtre
-**🧾 Facturation** intégrée. Suivi **manuel** (chrono marche/arrêt) et **automatique** (chrono lié à la fenêtre
+Application de bureau **Windows** (WPF / .NET 8, C#) pour **facturer** (devis, factures, avoirs,
+clients, suivi financier) et **mesurer le temps passé par projet**. Au lancement s'ouvre le
+**Gestionnaire de facturation** ; son bouton **⏱ Suivi du temps** affiche la fenêtre du chronomètre. Suivi **manuel** (chrono marche/arrêt) et **automatique** (chrono lié à la fenêtre
 active + détection d'inactivité). Stockage **100 % local** en SQLite, aucune connexion Internet
 requise.
 
 > 💡 Vous cherchez juste à **utiliser** l'application ? Téléchargez l'installeur prêt à l'emploi
-> depuis la page **[Releases](../../releases)** (`DGDevGestion-Setup-1.5.4.exe`).
+> depuis la page **[Releases](../../releases)** (`DGDevGestion-Setup-1.6.0.exe`).
 
 ---
 
 ## ✨ Fonctionnalités
+
+### 🧭 Organisation (depuis la v1.6)
+- Au lancement, le **Gestionnaire de facturation** s'ouvre ; le fermer **quitte l'application**
+  (si un chrono tourne, il est arrêté et enregistré après confirmation).
+- Bouton **⏱ Suivi du temps** : affiche la fenêtre du chronomètre. La fermer la cache seulement ;
+  si un chrono tourne, une fenêtre propose **Arrêter et enregistrer** ou **Continuer en arrière-plan**.
+- Les **clients se créent dans le Gestionnaire** (onglet Clients). Un **projet** se rattache à l'un
+  d'eux (liste « Client ») ; un client modifié dans la facturation l'est aussi sur ses projets.
+- Passage à la v1.6 : les projets existants sont rattachés automatiquement au client de même nom ;
+  s'il n'existe pas, sa fiche est créée dans le Gestionnaire à partir des données du projet.
 
 ### ⏱️ Suivi du temps
 - **Suivi manuel** : démarrer / arrêter un chrono sur le projet sélectionné.
@@ -86,7 +96,7 @@ requise.
 
 ## 💻 Installation (utilisateur)
 
-1. Télécharger **`DGDevGestion-Setup-1.5.4.exe`** depuis les [Releases](../../releases).
+1. Télécharger **`DGDevGestion-Setup-1.6.0.exe`** depuis les [Releases](../../releases).
 2. Double-cliquer dessus. Windows peut afficher « Windows a protégé votre ordinateur »
    (SmartScreen), car l'application n'est pas signée par un éditeur commercial →
    **Informations complémentaires** → **Exécuter quand même**.
@@ -128,7 +138,7 @@ Prérequis : avoir exécuté `publish.ps1`, puis [Inno Setup 6](https://jrsoftwa
 ```powershell
 iscc installer.iss
 ```
-Résultat : `Output\DGDevGestion-Setup-1.5.4.exe`.
+Résultat : `Output\DGDevGestion-Setup-1.6.0.exe`.
 
 ---
 

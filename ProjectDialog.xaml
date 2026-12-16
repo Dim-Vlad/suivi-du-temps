@@ -147,31 +147,12 @@
         <StackPanel>
         <TextBlock Text="Client facturé (apparaît sur la facture)" FontWeight="SemiBold" Foreground="{DynamicResource Text}" Margin="0,0,0,12"/>
 
-        <TextBlock Text="Nom du client (entreprise ou personne)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
-        <TextBox x:Name="ClientNameBox" Margin="0,0,0,12"/>
-
-        <TextBlock Text="Adresse" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
-        <TextBox x:Name="ClientAddressBox" Margin="0,0,0,12" AcceptsReturn="True" TextWrapping="Wrap"
-                 MinHeight="56" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"/>
-
-        <Grid Margin="0,0,0,12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="16"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-            <StackPanel Grid.Column="0">
-                <TextBlock Text="SIRET (optionnel)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
-                <TextBox x:Name="ClientSiretBox"/>
-            </StackPanel>
-            <StackPanel Grid.Column="2">
-                <TextBlock Text="N° TVA (optionnel)" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
-                <TextBox x:Name="ClientVatBox"/>
-            </StackPanel>
-        </Grid>
-
-        <TextBlock Text="E-mail (optionnel)" Style="{StaticResource Muted}" Margin="0,0,0,12"/>
-        <TextBox x:Name="ClientEmailBox" Margin="0,0,0,12"/>
+        <!-- Le client est choisi parmi les fiches du Gestionnaire de facturation (onglet Clients). -->
+        <TextBlock Text="Client" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
+        <ComboBox x:Name="ClientBox" MinHeight="32" Margin="0,0,0,6" SelectionChanged="ClientBox_SelectionChanged"/>
+        <TextBlock x:Name="ClientSummary" Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6"/>
+        <TextBlock Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,16"
+                   Text="Les clients se créent et se modifient dans le Gestionnaire de facturation (onglet Clients). Un client renommé l'est aussi ici."/>
 
         <Grid>
             <Grid.ColumnDefinitions>

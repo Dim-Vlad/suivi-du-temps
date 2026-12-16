@@ -128,6 +128,7 @@ public class Repository
         EnsureColumn(c, "projects", "client_email", "TEXT NULL");
         EnsureColumn(c, "projects", "order_ref", "TEXT NULL");
         EnsureColumn(c, "projects", "quote_ref", "TEXT NULL");
+        EnsureColumn(c, "projects", "client_id", "TEXT NULL"); // fiche client du Gestionnaire de facturation
         EnsureColumn(c, "sessions", "task_id", "INTEGER NULL");
         EnsureColumn(c, "sessions", "invoice_id", "INTEGER NULL");
         // Numéro (ou « brouillon ») du document de facturation qui reprend la session.
@@ -186,13 +187,13 @@ public class Repository
             SELECT p.id, p.name, p.hourly_rate, p.auto_processes, p.auto_title,
                    p.budget_hours, p.budget_amount, p.rounding_minutes,
                    p.client_name, p.client_address, p.client_siret, p.client_vat, p.client_email,
-                   p.order_ref, p.quote_ref,
+                   p.order_ref, p.quote_ref, p.client_id,
                    COALESCE(SUM({DurExpr}), 0) AS total_seconds
             FROM projects p
             {join}
             GROUP BY p.id, p.name, p.hourly_rate, p.auto_processes, p.auto_title, p.budget_hours, p.budget_amount, p.rounding_minutes,
                      p.client_name, p.client_address, p.client_siret, p.client_vat, p.client_email,
-                     p.order_ref, p.quote_ref
+                     p.order_ref, p.quote_ref, p.client_id
             ORDER BY p.name COLLATE NOCASE;
             """;
         using var r = cmd.ExecuteReader();
@@ -215,7 +216,8 @@ public class Repository
                 ClientEmail = r.IsDBNull(12) ? null : r.GetString(12),
                 OrderRef = r.IsDBNull(13) ? null : r.GetString(13),
                 QuoteRef = r.IsDBNull(14) ? null : r.GetString(14),
-                TotalSeconds = r.GetInt64(15)
+                ClientId = r.IsDBNull(15) ? null : r.GetString(15),
+                TotalSeconds = r.GetInt64(16)
             });
         }
         return list;
@@ -228,8 +230,8 @@ public class Repository
         cmd.CommandText = """
             INSERT INTO projects(name, hourly_rate, auto_processes, auto_title, budget_hours, budget_amount, rounding_minutes,
                                  client_name, client_address, client_siret, client_vat, client_email,
-                                 order_ref, quote_ref)
-            VALUES ($n,$r,$ap,$at,$b,$ba,$rm,$cn,$ca,$cs,$cv,$ce,$or,$qr);
+                                 order_ref, quote_ref, client_id)
+            VALUES ($n,$r,$ap,$at,$b,$ba,$rm,$cn,$ca,$cs,$cv,$ce,$or,$qr,$cid);
             SELECT last_insert_rowid();
             """;
         BindProject(cmd, p);
@@ -244,7 +246,7 @@ public class Repository
             UPDATE projects SET name=$n, hourly_rate=$r, auto_processes=$ap, auto_title=$at,
                    budget_hours=$b, budget_amount=$ba, rounding_minutes=$rm,
                    client_name=$cn, client_address=$ca, client_siret=$cs, client_vat=$cv, client_email=$ce,
-                   order_ref=$or, quote_ref=$qr
+                   order_ref=$or, quote_ref=$qr, client_id=$cid
             WHERE id=$id
             """;
         BindProject(cmd, p);
@@ -268,6 +270,7 @@ public class Repository
         cmd.Parameters.AddWithValue("$ce", (object?)p.ClientEmail ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$or", (object?)p.OrderRef ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$qr", (object?)p.QuoteRef ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$cid", (object?)p.ClientId ?? DBNull.Value);
     }
 
     public void DeleteProject(int projectId)
@@ -471,6 +474,23 @@ public class Repository
         using var cmd = c.CreateCommand();
         cmd.CommandText = "SELECT json FROM billing_store WHERE id=1";
         return cmd.ExecuteScalar() as string;
+    }
+
+    /// <summary>
+    /// Remplace uniquement le JSON de la facturation, sans toucher aux sessions facturées
+    /// (utilisé par la migration qui crée des fiches clients depuis les projets).
+    /// </summary>
+    public void SetBillingStoreJson(string json)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO billing_store(id, json, updated_utc) VALUES (1, $j, $u)
+            ON CONFLICT(id) DO UPDATE SET json=excluded.json, updated_utc=excluded.updated_utc;
+            """;
+        cmd.Parameters.AddWithValue("$j", json);
+        cmd.Parameters.AddWithValue("$u", Iso(DateTime.UtcNow));
+        cmd.ExecuteNonQuery();
     }
 
     /// <summary>

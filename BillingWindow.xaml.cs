@@ -34,6 +34,15 @@ public partial class BillingWindow : Window
     /// <summary>Levé après chaque enregistrement (les sessions facturées ont pu changer).</summary>
     public event Action? BillingSaved;
 
+    /// <summary>Bouton « ⏱ Suivi du temps » de la page : affiche la fenêtre de suivi du temps.</summary>
+    public event Action? TimeTrackerRequested;
+
+    /// <summary>
+    /// Consulté avant de fermer (fermer le Gestionnaire quitte l'application) : renvoie faux
+    /// pour annuler, par exemple si l'utilisateur ne veut pas arrêter le chrono en cours.
+    /// </summary>
+    public Func<bool>? ConfirmClose { get; set; }
+
     public BillingWindow(Repository repo)
     {
         _repo = repo;
@@ -193,6 +202,7 @@ public partial class BillingWindow : Window
                 "loadStore" => _repo.GetBillingStore(),
                 "saveStore" => SaveStore(p),
                 "getTimeData" => GetTimeData(),
+                "openTimeTracker" => OpenTimeTracker(),
                 "savePdf" => await SavePdfAsync((string?)p["title"] ?? "document", (string?)p["xml"]),
                 "openExternal" => OpenExternal((string?)p["url"]),
                 "saveFile" => SaveFile(p),
@@ -228,7 +238,16 @@ public partial class BillingWindow : Window
                 if (int.TryParse(k, out var sid)) billed[sid] = (string?)v ?? "brouillon";
 
         _repo.SaveBillingStore(json, billed);
+        // Les projets rattachés à un client reprennent ses coordonnées (nom, adresse, SIRET…).
+        try { BillingClients.SyncProjects(_repo, json); } catch { /* non bloquant */ }
         BillingSaved?.Invoke();
+        return true;
+    }
+
+    private bool OpenTimeTracker()
+    {
+        // Après la réponse au message : la fenêtre de suivi peut alors passer devant.
+        Dispatcher.BeginInvoke(() => TimeTrackerRequested?.Invoke());
         return true;
     }
 
@@ -377,6 +396,7 @@ public partial class BillingWindow : Window
 
     private async void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        if (!_flushed && ConfirmClose is not null && !ConfirmClose()) { e.Cancel = true; return; }
         if (_flushed || Web.CoreWebView2 is null) return;
         e.Cancel = true;
         _flushed = true;

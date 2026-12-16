@@ -76,7 +76,13 @@ public class Project : INotifyPropertyChanged
         set { _roundingMinutes = value < 0 ? 0 : value; OnChanged(); OnChanged(nameof(BilledHours)); OnChanged(nameof(Amount)); OnChanged(nameof(BilledDisplay)); }
     }
 
-    // --- Client facturé (propre à ce projet) ---
+    // --- Client facturé ---
+    // Le client est choisi parmi ceux du Gestionnaire de facturation (ClientId = id de la fiche client).
+    // Nom, adresse, SIRET… en sont une copie, tenue à jour à chaque enregistrement de la facturation.
+
+    private string? _clientId;
+    /// <summary>Identifiant de la fiche client dans le Gestionnaire de facturation (null = aucun client).</summary>
+    public string? ClientId { get => _clientId; set { _clientId = Clean(value); OnChanged(); } }
 
     private string? _clientName;
     /// <summary>Nom du client (entreprise ou personne) facturé pour ce projet.</summary>

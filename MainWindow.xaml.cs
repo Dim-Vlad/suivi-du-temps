@@ -73,6 +73,64 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
+    /// Démarrage sans afficher la fenêtre : crée sa poignée Windows (ce qui lance SourceInitialized :
+    /// raccourci clavier, icône de notification), puis rattache les projets existants aux clients
+    /// du Gestionnaire de facturation (migration, une seule fois).
+    /// </summary>
+    public void StartInBackground()
+    {
+        new System.Windows.Interop.WindowInteropHelper(this).EnsureHandle();
+        try
+        {
+            var (linked, created) = BillingClients.MigrateProjects(_repo);
+            if (linked > 0) ReloadProjects();
+            if (created > 0)
+                MessageDialog.Show(
+                    $"Projets rattachés aux clients de la facturation : {linked}.\n" +
+                    $"{created} fiche(s) client créée(s) dans le Gestionnaire de facturation à partir des projets. " +
+                    "Vérifiez-les dans l'onglet Clients (type de client, contact…).",
+                    "DG-Dev Gestion", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageDialog.Show("Rattachement des projets aux clients impossible :\n" + ex.Message +
+                "\n\nVos projets sont intacts ; vous pourrez choisir leur client à la main.",
+                "DG-Dev Gestion", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    /// <summary>Affiche le Suivi du temps (bouton du Gestionnaire, icône de notification).</summary>
+    public void ShowTimeTracker()
+    {
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    /// <summary>
+    /// Fermer le Gestionnaire quitte l'application : si un chrono tourne (et que ce n'est pas déjà
+    /// une sortie demandée), on prévient qu'il sera arrêté et enregistré.
+    /// </summary>
+    private bool ConfirmQuitWithTimer()
+    {
+        if (_reallyClose || _activeSessionId is null) return true;
+        var r = MessageDialog.Show(
+            "Quitter DG-Dev Gestion ?\n" +
+            $"Un chrono est en cours : « {ActiveLabel.Text} » — {BigTimer.Text}.\n" +
+            "Il sera arrêté et la session enregistrée.",
+            "Gestionnaire de facturation", MessageBoxButton.YesNo, MessageBoxImage.Question,
+            "Quitter", "Rester");
+        return r == MessageBoxResult.Yes;
+    }
+
+    /// <summary>Quitte l'application : enregistre la session en cours, ferme le Gestionnaire, puis tout.</summary>
+    public void QuitApplication()
+    {
+        _reallyClose = true;
+        Dispatcher.BeginInvoke(Close);
+    }
+
+    /// <summary>
     /// Restaure la taille/position enregistrées lors de la dernière fermeture
     /// (bornées à la zone de travail). En l'absence de valeurs, dimensionne la
     /// fenêtre pour tout afficher sans ascenseur (FitToWorkArea).
@@ -456,10 +514,10 @@ public partial class MainWindow : Window
 
     private void BtnAdd_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new ProjectDialog { Owner = this };
+        var dlg = new ProjectDialog(BillingClients.List(_repo)) { Owner = this };
         if (dlg.ShowDialog() == true)
         {
-            var id = _repo.AddProject(new Project
+            var np = new Project
             {
                 Name = dlg.ProjectName,
                 HourlyRate = dlg.Rate,
@@ -468,14 +526,11 @@ public partial class MainWindow : Window
                 BudgetHours = dlg.BudgetHours,
                 BudgetAmount = dlg.BudgetAmount,
                 RoundingMinutes = dlg.RoundingMinutes,
-                ClientName = dlg.ClientName,
-                ClientAddress = dlg.ClientAddress,
-                ClientSiret = dlg.ClientSiret,
-                ClientVat = dlg.ClientVat,
-                ClientEmail = dlg.ClientEmail,
                 OrderRef = dlg.OrderRef,
                 QuoteRef = dlg.QuoteRef
-            });
+            };
+            BillingClients.Apply(np, dlg.Client);
+            var id = _repo.AddProject(np);
             ReloadProjects();
             var created = _projects.FirstOrDefault(p => p.Id == id);
             if (created is not null) ProjectsList.SelectedItem = created;
@@ -486,7 +541,7 @@ public partial class MainWindow : Window
     {
         var p = Selected;
         if (p is null) return;
-        var dlg = new ProjectDialog(p) { Owner = this };
+        var dlg = new ProjectDialog(p, BillingClients.List(_repo)) { Owner = this };
         if (dlg.ShowDialog() == true)
         {
             p.Name = dlg.ProjectName;
@@ -496,11 +551,7 @@ public partial class MainWindow : Window
             p.BudgetHours = dlg.BudgetHours;
             p.BudgetAmount = dlg.BudgetAmount;
             p.RoundingMinutes = dlg.RoundingMinutes;
-            p.ClientName = dlg.ClientName;
-            p.ClientAddress = dlg.ClientAddress;
-            p.ClientSiret = dlg.ClientSiret;
-            p.ClientVat = dlg.ClientVat;
-            p.ClientEmail = dlg.ClientEmail;
+            BillingClients.Apply(p, dlg.Client);
             p.OrderRef = dlg.OrderRef;
             p.QuoteRef = dlg.QuoteRef;
             _repo.UpdateProject(p);
@@ -634,20 +685,29 @@ public partial class MainWindow : Window
 
     private void BtnBilling_Click(object sender, RoutedEventArgs e) => OpenBilling(null);
 
+    /// <summary>Vrai une fois la fenêtre fermée pour de bon (l'application se termine).</summary>
+    private bool _closed;
+
     /// <summary>« Facturer les heures » : ouvre la facturation sur l'import des heures du projet choisi.</summary>
     private void BtnInvoice_Click(object sender, RoutedEventArgs e)
     {
         if (Selected is { } p) OpenBilling(p.Id);
     }
 
-    private void OpenBilling(int? projectId)
+    /// <summary>Ouvre (ou ramène devant) le Gestionnaire de facturation, fenêtre principale de l'application.</summary>
+    public void OpenBilling(int? projectId)
     {
         if (_billing is null)
         {
             _billing = new BillingWindow(_repo);
-            _billing.BillingSaved += () => Dispatcher.BeginInvoke(UpdateRecapPanel);
-            _billing.Closed += (_, _) => { _billing = null; UpdateRecapPanel(); };
+            // Un client renommé dans la facturation l'est aussi sur les projets : on relit la liste.
+            _billing.BillingSaved += () => Dispatcher.BeginInvoke(() => { ReloadProjects(); UpdateRecapPanel(); });
+            _billing.TimeTrackerRequested += ShowTimeTracker;
+            _billing.ConfirmClose = ConfirmQuitWithTimer;
+            // Fermer le Gestionnaire = quitter l'application.
+            _billing.Closed += (_, _) => { _billing = null; if (!_closed) QuitApplication(); };
             _billing.Show();
+            System.Windows.Application.Current.MainWindow = _billing;
         }
         else
         {
@@ -699,7 +759,7 @@ public partial class MainWindow : Window
     {
         _tray ??= new TrayService(this);
         _tray.ShowRequested = ShowFromTray;
-        _tray.QuitRequested = () => { _reallyClose = true; Close(); };
+        _tray.QuitRequested = QuitApplication;
         _tray.ToggleRequested = ToggleFromHotkey;
         _tray.SetEnabled(_repo.GetSetting(SettingKeys.Tray) == "1");
     }
@@ -726,25 +786,42 @@ public partial class MainWindow : Window
 
     private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        // Fermer = réduire dans la zone de notification, si activé.
-        if (!_reallyClose && _repo.GetSetting(SettingKeys.Tray) == "1")
+        // Fermer le Suivi du temps = le cacher : l'application continue dans le Gestionnaire de facturation.
+        if (!_reallyClose)
         {
             e.Cancel = true;
+            if (_activeSessionId is not null)
+            {
+                var what = ActiveLabel.Text;
+                var r = MessageDialog.Show(
+                    "Un chrono est en cours\n" +
+                    $"« {what} » — {BigTimer.Text}.\n\n" +
+                    "• Arrêter et enregistrer : la session s'arrête maintenant et est enregistrée.\n" +
+                    "• Continuer en arrière-plan : le chrono continue ; rouvrez la fenêtre par le bouton « ⏱ Suivi du temps » du Gestionnaire de facturation.",
+                    "Suivi du temps", MessageBoxButton.YesNoCancel, MessageBoxImage.Question,
+                    "Arrêter et enregistrer", "Continuer en arrière-plan");
+                if (r == MessageBoxResult.Cancel) return;              // la fenêtre reste ouverte
+                if (r == MessageBoxResult.Yes) StopActive();
+            }
+            SaveWindowSize();
             Hide();
             return;
         }
-        // La facturation enregistre ses dernières modifications avant que l'appli ne se ferme.
+        // Quitter : la facturation enregistre d'abord ses dernières modifications ; sa fermeture
+        // relance celle-ci (QuitApplication).
         if (_billing is not null)
         {
             e.Cancel = true;
-            _billing.Closed += (_, _) => { _reallyClose = true; Dispatcher.BeginInvoke(Close); };
             _billing.Close();
             return;
         }
+        _closed = true;
         SaveWindowSize();
         StopActive(reload: false);
         _hotkey?.Dispose();
         _tray?.Dispose();
+        // Plus aucune fenêtre ne doit retenir l'application.
+        Dispatcher.BeginInvoke(() => System.Windows.Application.Current.Shutdown());
         if (_restartAfterClose)
         {
             // Relance une fois l'application fermée et la base libérée.

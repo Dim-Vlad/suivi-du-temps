@@ -2,7 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:prim="clr-namespace:System.Windows.Controls.Primitives;assembly=PresentationFramework"
-             StartupUri="MainWindow.xaml">
+             ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
         <!-- Palette -->
         <SolidColorBrush x:Key="Bg"        Color="#0F172A"/>

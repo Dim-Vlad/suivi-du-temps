@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Facturation DG-Dev</title>
+<title>Gestionnaire de facturation — DG-Dev</title>
 <link rel="icon" href="assets/logo-dg-dev.png">
 <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
 
 <div class="toolbar no-print">
-  <h1><img class="app-icon" src="assets/app-icon.png" alt=""> Facturation DG-Dev</h1>
+  <h1><img class="app-icon" src="assets/app-icon.png" alt=""> Gestionnaire de facturation</h1>
   <nav class="nav" id="nav">
     <a href="#/tableau-de-bord" data-view="dashboard">Tableau de bord</a>
     <a href="#/documents" data-view="docs">Factures &amp; devis</a>
@@ -21,6 +21,8 @@
     <a href="#/reglages" data-view="settings">Réglages</a>
   </nav>
   <div class="spacer"></div>
+  <!-- Visible seulement dans l'application (WebView2) : affiche la fenêtre de suivi du temps. -->
+  <button class="btn" id="btnTimeTracker" hidden title="Chronomètre, projets et heures à facturer">⏱ Suivi du temps</button>
   <button class="btn" id="btnNewDevis">＋ Devis</button>
   <button class="btn btn-primary" id="btnNewFacture">＋ Facture</button>
 </div>
