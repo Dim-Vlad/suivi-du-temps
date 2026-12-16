@@ -17,9 +17,9 @@
 
     <!-- Métadonnées de l'exécutable (visibles dans Propriétés > Détails, et reprises
          par l'installeur). Incrémente Version à chaque release publiée. -->
-    <Version>1.5.3</Version>
-    <FileVersion>1.5.3.0</FileVersion>
-    <AssemblyVersion>1.5.3.0</AssemblyVersion>
+    <Version>1.5.4</Version>
+    <FileVersion>1.5.4.0</FileVersion>
+    <AssemblyVersion>1.5.4.0</AssemblyVersion>
     <Product>DG-Dev Gestion</Product>
     <Company>DG-Dev</Company>
     <Authors>DG-Dev</Authors>

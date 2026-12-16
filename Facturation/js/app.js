@@ -180,6 +180,30 @@
   }
   const natureOptions = (cur) => natureList(cur).map((n) => `<option ${n === cur ? "selected" : ""}>${esc(n)}</option>`).join("");
   const natureText = (n) => n.charAt(0).toLowerCase() + n.slice(1);
+  /* Nature déduite des catégories des lignes : catégories « ventes » (Réglages) = biens, les autres = services.
+     Renvoie null tant que le document n'a aucune ligne (on garde alors la nature par défaut). */
+  function natureFromLines(doc) {
+    const all = doc.lignes || [];
+    const filled = all.filter((l) => String(l.desc || "").trim() || num(l.pu) !== 0);
+    const lines = filled.length ? filled : all;
+    if (!lines.length) return null;
+    const vente = venteCats();
+    const nbBiens = lines.filter((l) => vente.includes(lineCat(l))).length;
+    return nbBiens === 0 ? NATURES[0] : nbBiens === lines.length ? NATURES[1] : NATURES[2];
+  }
+  /* Nature automatique sauf si elle a été choisie à la main (natureAuto === false). */
+  const natureIsAuto = (doc) => doc.natureAuto !== false;
+  function applyAutoNature(doc) {
+    if (!natureIsAuto(doc)) return;
+    doc.nature = natureFromLines(doc) || store.emetteur.natureOperation || NATURES[0];
+  }
+  /* Options du champ de l'éditeur : « Automatique : … » en tête, puis les natures à choisir à la main. */
+  function docNatureOptions(doc) {
+    const auto = natureFromLines(doc) || store.emetteur.natureOperation || NATURES[0];
+    const isAuto = natureIsAuto(doc);
+    return `<option value="__auto" ${isAuto ? "selected" : ""}>Automatique : ${esc(natureText(auto))}</option>`
+      + natureList(doc.nature).map((n) => `<option ${!isAuto && n === doc.nature ? "selected" : ""}>${esc(n)}</option>`).join("");
+  }
 
   function defaults() {
     return {
@@ -436,6 +460,7 @@
       doc.lignes = from.lignes.map((l) => Object.assign({}, l, { id: uid() }));
       doc.notes = from.notes; doc.tva = Object.assign({}, docRegime(from));
       if (from.nature) doc.nature = from.nature;
+      if (from.natureAuto === false) doc.natureAuto = false;
       if (num(from.remiseVal) > 0) { doc.remiseVal = from.remiseVal; doc.remiseType = from.remiseType || "pct"; doc.remiseLib = from.remiseLib || ""; }
       if (type === "devis" && from.type === "devis" && from.acomptePct != null) doc.acomptePct = from.acomptePct;
     }
@@ -898,12 +923,14 @@
   function renderEditor(doc) {
     const locked = doc.statut !== "brouillon";
     const t = TYPES[doc.type];
+    if (!locked) applyAutoNature(doc); // lignes ajoutées, supprimées ou importées depuis le dernier rendu
     const isF = doc.type === "facture", isD = doc.type === "devis", isA = doc.type === "avoir";
     const ref = doc.refId ? getDoc(doc.refId) : null;
     const reg = docRegime(doc);
     const actions = [];
     if (!locked) {
       actions.push(`<button class="btn btn-primary" data-act="emit">${isD ? "Finaliser le devis" : "Émettre " + (isA ? "l'avoir" : "la facture")}</button>`);
+      actions.push(`<button class="btn" data-act="saveDraft" title="L'enregistrement est aussi automatique à chaque saisie">Enregistrer le brouillon</button>`);
       actions.push(`<button class="btn btn-danger" data-act="delete">Supprimer le brouillon</button>`);
     } else {
       if (isD && doc.statut === "envoye") {
@@ -950,7 +977,7 @@
                   <div><label for="d_ech">${isD ? "Valable jusqu'au" : isA ? "Date de remboursement" : "Échéance"}</label><input id="d_ech" type="date" data-f="echeance" value="${esc(doc.echeance)}"></div>
                 </div>
                 <div><label for="d_objet">Objet</label><input id="d_objet" data-f="objet" value="${esc(doc.objet)}" placeholder="Ex. Refonte du site vitrine"></div>
-                ${isA ? "" : `<div><label for="d_nature">Nature de l'opération</label><select id="d_nature" data-f="nature">${natureOptions(doc.nature || store.emetteur.natureOperation)}</select></div>`}
+                ${isA ? "" : `<div><label for="d_nature">Nature de l'opération</label><select id="d_nature">${docNatureOptions(doc)}</select><div class="hint" id="d_natureHint">${natureIsAuto(doc) ? "Déduite des catégories des lignes (ventes = biens, autres = services)." : "Choisie à la main. « Automatique » la déduit des catégories des lignes."}</div></div>`}
                 <div class="row2">
                   <div><label for="d_du">Prestation du</label><input id="d_du" type="date" data-f="periodeDu" value="${esc(doc.periodeDu)}"></div>
                   <div><label for="d_au">au</label><input id="d_au" type="date" data-f="periodeAu" value="${esc(doc.periodeAu)}"></div>
@@ -1020,13 +1047,22 @@
     if (!locked) {
       form.addEventListener("input", (ev) => {
         if (ev.target.tagName === "TEXTAREA") autoGrow(ev.target);
-        if (ev.target.id === "d_presta") return;
+        if (ev.target.id === "d_presta" || ev.target.id === "d_nature") return;
         readForm(doc); save(); drawPaper(doc);
+        const natSel = $("#d_nature");
+        if (natSel && natureIsAuto(doc)) natSel.options[0].textContent = "Automatique : " + natureText(doc.nature);
       });
       form.addEventListener("change", (ev) => {
         if (ev.target.id === "d_presta") {
           const p = store.prestations.find((x) => x.id === ev.target.value);
           if (p) { doc.lignes.push({ id: uid(), desc: p.libelle, detail: p.detail || "", qte: 1, unite: p.unite || "", pu: num(p.pu), cat: lineCat(p), typ: lineTyp(p) }); save(true); renderEditor(doc); }
+          return;
+        }
+        if (ev.target.id === "d_nature") {
+          readForm(doc);
+          if (ev.target.value === "__auto") delete doc.natureAuto;
+          else { doc.natureAuto = false; doc.nature = ev.target.value; }
+          applyAutoNature(doc); save(true); renderEditor(doc);
           return;
         }
         if (ev.target.id === "d_client" || ev.target.id === "d_regime" || ev.target.id === "d_date") {
@@ -1074,6 +1110,7 @@
       const l = doc.lignes[+row.dataset.i]; if (!l) return;
       $$("[data-l]", row).forEach((el) => { const k = el.dataset.l; l[k] = (k === "qte" || k === "pu" || k === "remise") ? num(el.value) : el.value; });
     });
+    applyAutoNature(doc);
   }
 
   function clientSummary(c) {
@@ -1101,6 +1138,17 @@
       case "import": readForm(doc); save(true); openImportModal(doc); break;
       case "releaseSessions":
         if (await ask("Détacher les sessions ?", "Les " + doc.sessions.length + " sessions ne seront plus rattachées à ce document. Les lignes restent, mais les heures pourront être importées à nouveau.", { ok: "Détacher" })) { doc.sessions = []; save(true); renderEditor(doc); }
+        break;
+      case "saveDraft":
+        // Enregistre tout de suite (sans attendre le délai de l'enregistrement automatique) et le confirme.
+        readForm(doc); clearTimeout(saveTimer); saveTimer = null;
+        try {
+          if (EMBEDDED) {
+            if (!storeReady) throw new Error("données pas encore chargées");
+            await rpc("saveStore", hostPayload());
+          } else localStorage.setItem(STORE_KEY, JSON.stringify(store));
+          toast("✓ Brouillon enregistré");
+        } catch (e) { toast("⚠ Enregistrement impossible : " + e.message, 5000); }
         break;
       case "emit": await emitDoc(doc); break;
       case "delete":
@@ -1754,7 +1802,7 @@ ${lines}
             </div>
             <div class="row2">${f("delaiJours", "Délai de paiement (jours)", e.delaiJours, { type: "number" })}${f("validiteDevis", "Validité des devis (jours)", e.validiteDevis, { type: "number" })}</div>
             <div class="row2">
-              <div><label for="s_natureOperation">Nature de l'opération (par défaut)</label><select id="s_natureOperation" data-s="natureOperation">${natureOptions(e.natureOperation)}</select><div class="hint">Mention imprimée sous l'objet. Modifiable document par document.</div></div>
+              <div><label for="s_natureOperation">Nature de l'opération (par défaut)</label><select id="s_natureOperation" data-s="natureOperation">${natureOptions(e.natureOperation)}</select><div class="hint">Mention imprimée sous l'objet. Utilisée tant qu'un document n'a pas de ligne : ensuite, elle se déduit des catégories des lignes (modifiable document par document).</div></div>
               ${f("acomptePct", "Acompte à la signature du devis (%)", e.acomptePct, { type: "number", hint: "0 = pas d'acompte. Modifiable devis par devis." })}
             </div>
             ${f("naturesPerso", "Natures de l'opération personnalisées", e.naturesPerso || "", { area: true, ph: "Une par ligne, ex. :\nPrestation de services — développement web", hint: "S'ajoutent aux 3 choix légaux (prestation de services, livraison de biens, mixte) dans les listes déroulantes." })}

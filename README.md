@@ -9,7 +9,7 @@ active + détection d'inactivité). Stockage **100 % local** en SQLite, aucune c
 requise.
 
 > 💡 Vous cherchez juste à **utiliser** l'application ? Téléchargez l'installeur prêt à l'emploi
-> depuis la page **[Releases](../../releases)** (`DGDevGestion-Setup-1.5.3.exe`).
+> depuis la page **[Releases](../../releases)** (`DGDevGestion-Setup-1.5.4.exe`).
 
 ---
 
@@ -36,7 +36,9 @@ requise.
   devis accepté : « Facture d'acompte », puis « Facture de solde », qui déduit automatiquement
   les acomptes versés. Mention « Bon pour accord » sur les devis.
 - **Nature de l'opération** (prestation de services, livraison de biens, mixte) sur chaque
-  document, avec des libellés personnalisés dans Réglages.
+  document, **déduite automatiquement des catégories des lignes** (catégories « ventes » = biens),
+  modifiable à la main, avec des libellés personnalisés dans Réglages.
+- Bouton **Enregistrer le brouillon** (en plus de l'enregistrement automatique à chaque saisie).
 - **Rapport d'heures** (CSV) : temps réel et nombre de sessions des documents filtrés. Ces
   détails ne s'impriment pas sur les factures.
 - **Remises** : remise globale (en % ou en €, avec motif) ou sur une ligne précise (en % ou en €), détaillée
@@ -81,7 +83,7 @@ requise.
 
 ## 💻 Installation (utilisateur)
 
-1. Télécharger **`DGDevGestion-Setup-1.5.3.exe`** depuis les [Releases](../../releases).
+1. Télécharger **`DGDevGestion-Setup-1.5.4.exe`** depuis les [Releases](../../releases).
 2. Double-cliquer dessus. Windows peut afficher « Windows a protégé votre ordinateur »
    (SmartScreen), car l'application n'est pas signée par un éditeur commercial →
    **Informations complémentaires** → **Exécuter quand même**.
@@ -123,7 +125,7 @@ Prérequis : avoir exécuté `publish.ps1`, puis [Inno Setup 6](https://jrsoftwa
 ```powershell
 iscc installer.iss
 ```
-Résultat : `Output\DGDevGestion-Setup-1.5.3.exe`.
+Résultat : `Output\DGDevGestion-Setup-1.5.4.exe`.
 
 ---
 
