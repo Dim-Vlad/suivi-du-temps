@@ -9,7 +9,7 @@ active + détection d'inactivité). Stockage **100 % local** en SQLite, aucune c
 requise.
 
 > 💡 Vous cherchez juste à **utiliser** l'application ? Téléchargez l'installeur prêt à l'emploi
-> depuis la page **[Releases](../../releases)** (`DGDevGestion-Setup-1.5.1.exe`).
+> depuis la page **[Releases](../../releases)** (`DGDevGestion-Setup-1.5.2.exe`).
 
 ---
 
@@ -50,6 +50,8 @@ requise.
   disponible, « viré au perso » et reste sur le compte pro, avec report d'une année sur l'autre.
   Montants à déclarer à l'URSSAF par catégorie, mois et trimestre. Export CSV pour Excel (année
   ou mois).
+- **Registre des achats** (obligatoire pour l'activité de vente) : date, fournisseur, désignation,
+  nature, n° de facture fournisseur, règlement et montant, totaux par année et export CSV.
 - **Seuils** du micro-entrepreneur suivis au tableau de bord pour deux activités (services, et
   total ventes + services).
 - Dossiers de **sauvegarde** et d'**archives PDF** au choix (clé USB, dossier synchronisé…).
@@ -77,7 +79,7 @@ requise.
 
 ## 💻 Installation (utilisateur)
 
-1. Télécharger **`DGDevGestion-Setup-1.5.1.exe`** depuis les [Releases](../../releases).
+1. Télécharger **`DGDevGestion-Setup-1.5.2.exe`** depuis les [Releases](../../releases).
 2. Double-cliquer dessus. Windows peut afficher « Windows a protégé votre ordinateur »
    (SmartScreen), car l'application n'est pas signée par un éditeur commercial →
    **Informations complémentaires** → **Exécuter quand même**.
@@ -119,7 +121,7 @@ Prérequis : avoir exécuté `publish.ps1`, puis [Inno Setup 6](https://jrsoftwa
 ```powershell
 iscc installer.iss
 ```
-Résultat : `Output\DGDevGestion-Setup-1.5.1.exe`.
+Résultat : `Output\DGDevGestion-Setup-1.5.2.exe`.
 
 ---
 

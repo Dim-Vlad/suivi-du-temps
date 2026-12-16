@@ -229,6 +229,7 @@
       ],
       docs: [],
       sheetQueue: [],
+      achats: [],         // registre des achats : { id, date, fournisseur, desc, nature, piece, mode, montant, tva }
       suivi: {},          // par année : { vl, reserve, report, vire: [12 montants] }
       lastBackup: null
     };
@@ -241,6 +242,7 @@
     d.clients = d.clients || []; d.prestations = d.prestations || []; d.docs = d.docs || [];
     d.sheetQueue = d.sheetQueue || [];
     d.suivi = d.suivi || {};
+    d.achats = d.achats || [];
     // Brouillons créés avant la v1.2 : le nombre de sessions et les heures réelles sortent
     // du détail imprimé et passent dans les données internes de la ligne (rapport d'heures).
     d.docs.forEach((doc) => {
@@ -410,6 +412,7 @@
     else if (view === "prestations") renderPrestations();
     else if (view === "reglages") renderSettings();
     else if (view === "suivi") renderSuivi();
+    else if (view === "achats") renderAchats();
     else { nav = "tableau-de-bord"; renderDashboard(); }
     $$("#nav a").forEach((a) => a.classList.toggle("active", a.getAttribute("href") === "#/" + nav));
     window.scrollTo(0, 0);
@@ -1598,6 +1601,106 @@ ${lines}
       const k = ev.target.dataset.k; p[k] = k === "pu" ? num(ev.target.value) : ev.target.value; save();
     });
     $$("[data-del]").forEach((b) => b.addEventListener("click", () => { store.prestations = store.prestations.filter((p) => p.id !== b.dataset.del); save(true); renderPrestations(); }));
+  }
+
+  /* =================== Registre des achats =================== */
+  /* Obligatoire pour l'activité de vente (micro BIC) : un registre récapitulatif par année
+     du détail des achats, appuyé des factures des fournisseurs. */
+  const ACHAT_NATURES = ["Marchandise revendue", "Matériel et outillage", "Fournitures", "Logiciel et abonnement", "Autre"];
+  const ACHAT_MODES = ["Carte bancaire", "Virement", "Chèque", "Espèces", "PayPal", "Prélèvement", "Autre"];
+  let achatYear = new Date().getFullYear();
+  const achatYears = () => {
+    const ys = new Set([new Date().getFullYear()]);
+    store.achats.forEach((a) => { const y = +String(a.date || "").slice(0, 4); if (y) ys.add(y); });
+    return [...ys].sort((a, b) => b - a);
+  };
+  const achatsOf = (y) => store.achats.filter((a) => String(a.date || "").slice(0, 4) === String(y))
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  function renderAchats() {
+    const y = achatYear, list = achatsOf(y);
+    const showTva = store.emetteur.regime !== "franchise" || list.some((a) => num(a.tva));
+    const tot = round2(list.reduce((s, a) => s + num(a.montant), 0));
+    const totM = round2(list.filter((a) => a.nature === ACHAT_NATURES[0]).reduce((s, a) => s + num(a.montant), 0));
+    const totT = round2(list.reduce((s, a) => s + num(a.tva), 0));
+    const sansPiece = list.filter((a) => !String(a.piece || "").trim()).length;
+    const opts = (arr, v) => arr.concat(v && !arr.includes(v) ? [v] : []).map((o) => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("");
+    app.innerHTML = `
+      <div class="page-head">
+        <h2>Registre des achats</h2>
+        <select id="aYear" style="width:auto">${achatYears().map((yy) => `<option ${yy === y ? "selected" : ""}>${yy}</option>`).join("")}</select>
+        <div class="spacer"></div>
+        <button class="btn" id="aExport" type="button">⬇ Exporter ${y} (Excel / CSV)</button>
+        <button class="btn btn-primary" id="aAdd" type="button">＋ Achat</button>
+      </div>
+      <div class="hint" style="margin:-8px 0 14px">Obligatoire pour la vente de matériel : notez chaque achat lié à l'activité et gardez la facture du fournisseur 10 ans. Ce registre n'entre pas dans le calcul des cotisations (en micro-entreprise, elles portent sur le chiffre d'affaires).</div>
+      <div class="kpis">
+        <div class="kpi"><div class="k-lbl">Achats en ${y}</div><div class="k-val">${euro(tot)}</div><div class="k-sub">${list.length} achat${list.length > 1 ? "s" : ""}${showTva ? " · dont TVA " + euro(totT) : ""}</div></div>
+        <div class="kpi"><div class="k-lbl">Marchandises revendues</div><div class="k-val">${euro(totM)}</div><div class="k-sub">matériel acheté pour la vente</div></div>
+        <div class="kpi"><div class="k-lbl">Pièces justificatives</div><div class="k-val">${list.length - sansPiece} / ${list.length}</div><div class="k-sub">${sansPiece ? sansPiece + " achat" + (sansPiece > 1 ? "s" : "") + " sans n° de facture fournisseur" : "toutes renseignées"}</div></div>
+      </div>
+      <div class="panel"><table class="table">
+        <thead><tr><th style="width:140px">Date</th><th style="width:16%">Fournisseur</th><th>Désignation</th><th style="width:170px">Nature</th><th style="width:130px">N° de facture</th><th style="width:140px">Règlement</th><th style="width:110px" class="r">Montant TTC</th>${showTva ? `<th style="width:100px" class="r">dont TVA</th>` : ""}<th style="width:44px"></th></tr></thead>
+        <tbody id="aBody">${list.map((a) => `<tr data-a="${a.id}">
+          <td><input data-k="date" type="date" value="${esc(a.date)}"></td>
+          <td><input data-k="fournisseur" value="${esc(a.fournisseur)}" placeholder="Fournisseur"></td>
+          <td><input data-k="desc" value="${esc(a.desc)}" placeholder="Ce qui a été acheté"></td>
+          <td><select data-k="nature">${opts(ACHAT_NATURES, a.nature)}</select></td>
+          <td><input data-k="piece" value="${esc(a.piece)}" placeholder="—"></td>
+          <td><select data-k="mode">${opts(ACHAT_MODES, a.mode)}</select></td>
+          <td><input data-k="montant" class="num" type="number" step="0.01" min="0" value="${esc(a.montant)}"></td>
+          ${showTva ? `<td><input data-k="tva" class="num" type="number" step="0.01" min="0" value="${a.tva == null ? "" : esc(a.tva)}" placeholder="0"></td>` : ""}
+          <td><button class="icon-btn" data-adel="${a.id}" title="Supprimer">×</button></td></tr>`).join("") || `<tr><td colspan="${showTva ? 9 : 8}" class="empty">Aucun achat en ${y}.</td></tr>`}</tbody>
+        ${list.length ? `<tfoot><tr class="su-total"><td colspan="6">Total ${y}</td><td class="r num">${euro(tot)}</td>${showTva ? `<td class="r num">${euro(totT)}</td>` : ""}<td></td></tr></tfoot>` : ""}
+      </table></div>`;
+    $("#aYear").addEventListener("change", (ev) => { achatYear = +ev.target.value; renderAchats(); });
+    $("#aAdd").addEventListener("click", () => {
+      const date = y === new Date().getFullYear() ? todayISO() : y + "-01-01";
+      const a = { id: uid(), date, fournisseur: "", desc: "", nature: ACHAT_NATURES[0], piece: "", mode: ACHAT_MODES[0], montant: 0, tva: null };
+      store.achats.push(a); save(true); renderAchats();
+      const tr = $$("#aBody [data-a]").find((r) => r.dataset.a === a.id);
+      if (tr) tr.querySelector('[data-k="fournisseur"]').focus();
+    });
+    $("#aExport").addEventListener("click", () => exportAchats(y));
+    const body = $("#aBody");
+    const edit = (ev, done) => {
+      const tr = ev.target.closest("[data-a]"); if (!tr) return;
+      const a = store.achats.find((x) => x.id === tr.dataset.a), k = ev.target.dataset.k; if (!a || !k) return;
+      a[k] = k === "montant" ? round2(num(ev.target.value)) : k === "tva" ? (ev.target.value === "" ? null : round2(num(ev.target.value))) : ev.target.value;
+      save();
+      if (!done) return;
+      // Une date changée d'année fait sortir la ligne : on suit l'achat dans son année.
+      const ay = +String(a.date || "").slice(0, 4);
+      if (k === "date" && ay && ay !== y) achatYear = ay;
+      if (!["date", "montant", "tva", "nature", "piece"].includes(k)) return;
+      // Ré-affiche après le déplacement du focus (Tab, clic), puis le rend au champ choisi.
+      setTimeout(() => {
+        const act = document.activeElement, row = act && act.closest ? act.closest("[data-a]") : null;
+        const sel = row && act.dataset.k ? "[data-a=\"" + row.dataset.a + "\"] [data-k=\"" + act.dataset.k + "\"]" : null;
+        renderAchats();
+        const el = sel && $(sel); if (el) { el.focus(); if (el.select && el.type !== "date") el.select(); }
+      }, 0);
+    };
+    body.addEventListener("input", (ev) => edit(ev, false));
+    body.addEventListener("change", (ev) => edit(ev, true));
+    $$("[data-adel]").forEach((b) => b.addEventListener("click", () => {
+      const a = store.achats.find((x) => x.id === b.dataset.adel);
+      const what = [a.fournisseur, a.desc].filter(Boolean).join(" — ") || "Cet achat";
+      ask("Supprimer l'achat ?", what + " (" + euro(num(a.montant)) + ") sera retiré du registre.", { ok: "Supprimer", cancel: "Annuler" })
+        .then((ok) => { if (!ok) return; store.achats = store.achats.filter((x) => x.id !== a.id); save(true); renderAchats(); });
+    }));
+  }
+  function exportAchats(y) {
+    const list = achatsOf(y);
+    if (!list.length) { notify("Aucun achat à exporter en " + y + "."); return; }
+    const nb = (n) => String(round2(n || 0)).replace(".", ",");
+    const cell = (v) => { v = String(v == null ? "" : v); return /[;"\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    const e = store.emetteur;
+    const rows = [["Registre des achats " + y], [[e.nom, e.siret ? "SIRET " + e.siret : ""].filter(Boolean).join(" — ")], [],
+      ["Date", "Fournisseur", "Désignation", "Nature", "N° de facture fournisseur", "Mode de règlement", "Montant TTC", "dont TVA"]];
+    list.forEach((a) => rows.push([frDate(a.date), a.fournisseur, a.desc, a.nature, a.piece, a.mode, nb(num(a.montant)), a.tva == null ? "" : nb(a.tva)]));
+    rows.push([], ["Total " + y, "", "", "", "", "", nb(list.reduce((s, a) => s + num(a.montant), 0)), nb(list.reduce((s, a) => s + num(a.tva), 0))]);
+    const csv = rows.map((r) => r.map(cell).join(";")).join("\r\n");
+    saveText("registre-achats-" + y + ".csv", csv, "text/csv", "CSV pour Excel (*.csv)|*.csv").catch((err) => notify("Export impossible : " + err.message));
   }
 
   /* =================== Réglages =================== */
