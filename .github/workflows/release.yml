@@ -1,10 +1,13 @@
-# Construit l'installeur Windows et publie la release GitHub quand un tag « vX.Y.Z » est poussé.
+# Construit l'installeur Windows et le joint à la release GitHub, quand un tag « vX.Y.Z » est
+# poussé ou qu'une release est publiée depuis GitHub (ce qui crée le tag).
 # Tourne sur un serveur Windows de GitHub : .NET 8 s'installe ci-dessous, Inno Setup 6 y est déjà.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  release:
+    types: [published]
 
 permissions:
   contents: write   # nécessaire pour créer la release et y joindre l'installeur
