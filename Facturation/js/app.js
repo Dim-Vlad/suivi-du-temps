@@ -1633,7 +1633,7 @@ ${lines}
       <div class="page-head"><h2>Prestations</h2><div class="spacer"></div><button class="btn btn-primary" id="pAdd">＋ Prestation</button></div>
       <div class="hint" style="margin:-8px 0 14px">Catalogue réutilisable dans les factures et devis (menu « Ajouter une prestation du catalogue »).</div>
       <div class="panel"><table class="table">
-        <thead><tr><th style="width:24%">Libellé</th><th>Détail</th><th style="width:110px">Unité</th><th style="width:120px" class="r">Prix unit. HT</th><th style="width:160px">Catégorie</th><th style="width:130px">Type</th><th style="width:50px"></th></tr></thead>
+        <thead><tr><th style="width:24%">Libellé</th><th>Détail</th><th style="width:140px">Unité</th><th style="width:120px" class="r">Prix unit. HT</th><th style="width:210px">Catégorie</th><th style="width:160px">Type</th><th style="width:50px"></th></tr></thead>
         <tbody id="pBody">${store.prestations.map((p) => `<tr data-p="${p.id}">
           <td><input data-k="libelle" value="${esc(p.libelle)}"></td>
           <td><input data-k="detail" value="${esc(p.detail)}"></td>
