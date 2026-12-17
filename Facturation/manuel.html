@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manuel d'utilisation — DG-Dev Gestion 1.8</title>
+<style>
+  :root {
+    --bg: #f6f7fb; --surface: #ffffff; --surface2: #eef0f6; --border: #dde1ec;
+    --text: #1b1e2b; --muted: #5c6378;
+    --teal: #17806e; --sky: #2f74d0; --sun: #d98e04; --coral: #e05a3a; --violet: #7a54d0; --pink: #cf4a86;
+    --link: #2f74d0; --on-step: #fff;
+    color-scheme: light;
+  }
+  /* Thème sombre : suit celui de l'application (mêmes couleurs que la facturation). */
+  @media screen and (prefers-color-scheme: dark) {
+    :root {
+      --bg: #13141f; --surface: #1b1d2b; --surface2: #23263a; --border: #2d3142;
+      --text: #e8eaf2; --muted: #a0a6b8;
+      --teal: #3fbfa6; --sky: #6ea8f5; --sun: #f2c14e; --coral: #f48a6c; --violet: #a98cf5; --pink: #f07fb2;
+      --link: #6ea8f5; --on-step: #0c1f1b;
+      color-scheme: dark;
+    }
+  }
+  a { color: var(--link); }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 8px; }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 "Segoe UI", system-ui, sans-serif; }
+  .wrap { display: grid; grid-template-columns: 270px 1fr; max-width: 1240px; margin: 0 auto; }
+  nav.toc { position: sticky; top: 0; height: 100vh; overflow: auto; padding: 28px 18px 28px 24px; border-right: 1px solid var(--border); }
+  nav.toc .brand { font-weight: 700; font-size: 17px; margin-bottom: 2px; }
+  nav.toc .ver { color: var(--muted); font-size: 12.5px; margin-bottom: 18px; }
+  nav.toc a { display: block; color: var(--muted); text-decoration: none; padding: 3px 8px; border-radius: 7px; font-size: 13.5px; }
+  nav.toc a:hover { background: var(--surface2); color: var(--text); }
+  nav.toc a.l1 { color: var(--text); font-weight: 600; margin-top: 10px; }
+  main { padding: 36px 48px 80px; min-width: 0; }
+  header.cover { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 30px 32px; margin-bottom: 30px;
+    background-image: linear-gradient(100deg, color-mix(in srgb, var(--teal) 13%, transparent), transparent 65%); }
+  header.cover h1 { margin: 0 0 6px; font-size: 30px; }
+  header.cover p { margin: 0; color: var(--muted); max-width: 760px; }
+  section.part { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; margin: 0 0 26px; overflow: hidden; }
+  section.part > h2 { --k: var(--teal); margin: 0; padding: 16px 26px; font-size: 21px; display: flex; align-items: center; gap: 12px;
+    border-bottom: 1px solid color-mix(in srgb, var(--k) 25%, transparent);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--k) 12%, transparent), transparent 70%); }
+  section.part > h2::before { content: ""; width: 11px; height: 11px; border-radius: 50%; background: var(--k);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--k) 22%, transparent); }
+  .body { padding: 8px 26px 22px; }
+  h3 { font-size: 17px; margin: 24px 0 6px; }
+  h4 { font-size: 15px; margin: 18px 0 4px; color: var(--muted); }
+  p { margin: 8px 0; }
+  ul, ol { margin: 6px 0 10px; padding-left: 22px; }
+  li { margin: 3px 0; }
+  b.ui, span.ui { font-weight: 600; background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 0 6px; white-space: nowrap; font-size: 13.5px; }
+  code { font-family: Consolas, monospace; font-size: 13px; background: var(--surface2); border-radius: 5px; padding: 1px 5px; }
+  .note, .tip, .warn { border-radius: 12px; padding: 10px 14px; margin: 12px 0; border: 1px solid; }
+  .tip { background: color-mix(in srgb, var(--teal) 8%, var(--surface)); border-color: color-mix(in srgb, var(--teal) 35%, transparent); }
+  .note { background: color-mix(in srgb, var(--sky) 8%, var(--surface)); border-color: color-mix(in srgb, var(--sky) 35%, transparent); }
+  .warn { background: color-mix(in srgb, var(--sun) 10%, var(--surface)); border-color: color-mix(in srgb, var(--sun) 40%, transparent); }
+  .tip::before { content: "💡 Astuce — "; font-weight: 600; }
+  .note::before { content: "ℹ️ À savoir — "; font-weight: 600; }
+  .warn::before { content: "⚠️ Attention — "; font-weight: 600; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0 14px; font-size: 14px; }
+  th, td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--surface2); font-weight: 600; }
+  .steps { counter-reset: s; list-style: none; padding: 0; }
+  .steps > li { counter-increment: s; position: relative; padding: 8px 12px 8px 46px; margin: 8px 0; background: var(--surface2); border-radius: 12px; }
+  .steps > li::before { content: counter(s); position: absolute; left: 12px; top: 8px; width: 24px; height: 24px; border-radius: 50%;
+    background: var(--teal); color: var(--on-step); font-weight: 700; font-size: 13px; display: grid; place-items: center; }
+  .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0; }
+  .flow span { background: var(--surface2); border: 1px solid var(--border); border-radius: 999px; padding: 3px 12px; font-size: 13.5px; font-weight: 600; }
+  .flow i { color: var(--muted); font-style: normal; }
+  @media (max-width: 900px) { .wrap { grid-template-columns: 1fr; } nav.toc { position: static; height: auto; border-right: 0; } main { padding: 20px; } }
+  @media print {
+    body { background: #fff; font-size: 11pt; }
+    .wrap { display: block; } nav.toc { display: none; } main { padding: 0; }
+    section.part, header.cover { break-inside: auto; border-radius: 0; border: 0; }
+    section.part > h2 { break-after: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    h3, h4 { break-after: avoid; }
+    .steps > li, .tip, .note, .warn, tr { break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<nav class="toc">
+  <div class="brand">DG-Dev Gestion</div>
+  <div class="ver">Manuel d'utilisation — version 1.8</div>
+  <a class="l1" href="#intro">1. Présentation</a>
+  <a href="#install">Installation</a>
+  <a href="#fenetres">Les deux fenêtres</a>
+  <a href="#demarrage">Bien démarrer en 6 étapes</a>
+  <a class="l1" href="#facturation">2. Gestionnaire de facturation</a>
+  <a href="#f-dashboard">Tableau de bord</a>
+  <a href="#f-reglages">Réglages</a>
+  <a href="#f-clients">Clients</a>
+  <a href="#f-prestations">Prestations</a>
+  <a href="#f-docs">Factures &amp; devis</a>
+  <a href="#f-editeur">L'éditeur de document</a>
+  <a href="#f-cycle">Cycle de vie d'un document</a>
+  <a href="#f-acompte">Devis, acompte et solde</a>
+  <a href="#f-paiement">Paiements et retards</a>
+  <a href="#f-avoir">Avoirs et corrections</a>
+  <a href="#f-pdf">PDF et Factur-X</a>
+  <a href="#f-suivi">Suivi financier</a>
+  <a href="#f-achats">Achats et charges</a>
+  <a class="l1" href="#temps">3. Suivi du temps</a>
+  <a href="#t-fenetre">La fenêtre principale</a>
+  <a href="#t-projets">Projets</a>
+  <a href="#t-sous-taches">Sous-tâches</a>
+  <a href="#t-chrono">Chronomètre manuel</a>
+  <a href="#t-auto">Suivi automatique</a>
+  <a href="#t-recap">Récap &amp; facturation</a>
+  <a href="#t-historique">Historique des sessions</a>
+  <a href="#t-facturer">Facturer les heures</a>
+  <a href="#t-dashboard">Tableau de bord du temps</a>
+  <a href="#t-reglages">Réglages</a>
+  <a class="l1" href="#donnees">4. Données et sauvegardes</a>
+  <a class="l1" href="#faq">5. Questions fréquentes</a>
+  <a class="l1" href="#glossaire">6. Glossaire</a>
+</nav>
+
+<main>
+
+<header class="cover">
+  <h1>Manuel d'utilisation</h1>
+  <p><b>DG-Dev Gestion</b> réunit deux outils pour un micro-entrepreneur : un <b>gestionnaire de facturation</b>
+  (clients, devis, factures, avoirs, suivi financier, achats) et un <b>suivi du temps</b> par projet
+  (chronomètre manuel ou automatique). Les deux partagent la même base : les heures suivies se transforment
+  en lignes de facture en quelques clics. Tout reste sur votre ordinateur, sans connexion Internet.</p>
+  <p style="margin-top:8px">Ce manuel s'ouvre à tout moment depuis le Gestionnaire de facturation : onglet <span class="ui">Réglages</span> ›
+  <span class="ui">📖 Manuel d'utilisation</span>.</p>
+</header>
+
+<!-- ============================================================ -->
+<section class="part" id="intro">
+<h2 style="--k:var(--teal)">1. Présentation</h2>
+<div class="body">
+
+<h3 id="install">Installation</h3>
+<ol class="steps">
+  <li>Téléchargez <code>DGDevGestion-Setup-1.8.0.exe</code> et double-cliquez dessus.</li>
+  <li>Si Windows affiche « Windows a protégé votre ordinateur », cliquez sur <b>Informations complémentaires</b> puis
+  <b>Exécuter quand même</b>. L'application n'est pas signée par un éditeur commercial, mais elle est sans danger.</li>
+  <li>Suivez l'assistant. Aucun droit administrateur n'est nécessaire : l'application s'installe pour votre compte uniquement.</li>
+</ol>
+<p>Configuration requise : Windows 10 ou 11 (64 bits), environ 200 Mo d'espace disque. Aucune connexion Internet requise.</p>
+<div class="note">Une mise à jour s'installe par-dessus l'ancienne version et conserve toutes vos données. Faites tout de même une
+sauvegarde avant (voir <a href="#donnees">Données et sauvegardes</a>).</div>
+
+<h3 id="fenetres">Les deux fenêtres</h3>
+<table>
+  <tr><th>Fenêtre</th><th>Rôle</th><th>Comment l'ouvrir</th></tr>
+  <tr><td><b>Gestionnaire de facturation</b></td><td>Clients, devis, factures, avoirs, catalogue de prestations, suivi financier, achats et charges.</td>
+      <td>S'ouvre au lancement. Le fermer <b>quitte l'application</b>.</td></tr>
+  <tr><td><b>Suivi du temps</b></td><td>Projets, chronomètre, suivi automatique, historique des sessions, récap des heures.</td>
+      <td>Bouton <span class="ui">⏱ Suivi du temps</span> en haut du Gestionnaire. Le bouton <span class="ui">🧾 Gestionnaire de facturation</span> fait le chemin inverse.</td></tr>
+</table>
+<p>Fermer la fenêtre du Suivi du temps la <b>cache</b> seulement. Si un chronomètre tourne, une fenêtre vous propose
+<b>Arrêter et enregistrer</b> ou <b>Continuer en arrière-plan</b>. Si vous quittez l'application pendant qu'un chronomètre
+tourne, il est arrêté et enregistré après confirmation.</p>
+<p>Les deux fenêtres suivent le même <b>thème clair ou sombre</b> (bouton <span class="ui">🌓 Thème</span> du Suivi du temps).</p>
+
+<h3 id="demarrage">Bien démarrer en 6 étapes</h3>
+<ol class="steps">
+  <li><b>Renseignez votre entreprise</b> : Gestionnaire › <span class="ui">Réglages</span> › « Mon entreprise » (nom, adresse, SIRET, logo),
+  coordonnées bancaires et régime de TVA. Le SIRET est obligatoire sur les factures : le tableau de bord vous le rappelle tant qu'il manque.</li>
+  <li><b>Créez vos clients</b> : onglet <span class="ui">Clients</span> › <span class="ui">＋ Nouveau client</span>.</li>
+  <li><b>Remplissez votre catalogue</b> (facultatif) : onglet <span class="ui">Prestations</span>, pour réutiliser vos tarifs habituels.</li>
+  <li><b>Créez un projet</b> dans le Suivi du temps : <span class="ui">＋ Ajouter</span>, en le rattachant à un client et en indiquant un taux horaire.</li>
+  <li><b>Suivez votre temps</b> : sélectionnez le projet et cliquez sur <span class="ui">Démarrer</span>, ou activez le suivi automatique.</li>
+  <li><b>Facturez</b> : dans le récap du projet, <span class="ui">Facturer les heures…</span> crée une facture pré-remplie avec les heures non facturées.</li>
+</ol>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section class="part" id="facturation">
+<h2 style="--k:var(--sky)">2. Gestionnaire de facturation</h2>
+<div class="body">
+<p>La barre du haut donne accès aux sept onglets : <b>Tableau de bord</b>, <b>Factures &amp; devis</b>, <b>Clients</b>,
+<b>Prestations</b>, <b>Suivi financier</b>, <b>Achats</b> et <b>Réglages</b>. À droite, <span class="ui">＋ Devis</span> et
+<span class="ui">＋ Facture</span> créent directement un nouveau document.</p>
+<div class="note">Tout est enregistré automatiquement à chaque saisie. Les boutons « Enregistrer » servent seulement à
+forcer l'enregistrement et à le confirmer.</div>
+
+<h3 id="f-dashboard">Tableau de bord</h3>
+<ul>
+  <li><b>Chiffre d'affaires</b> de l'année : factures émises moins avoirs, la base du chiffre d'affaires micro.</li>
+  <li><b>À encaisser</b> : total des factures émises non payées, avec le nombre de factures en retard.</li>
+  <li><b>Devis en attente</b> de réponse du client.</li>
+  <li><b>Plafond micro-entreprise</b> et <b>franchise de TVA</b> : jauges qui montrent où vous en êtes par rapport aux seuils.</li>
+  <li><b>Factures en retard</b> : liste des factures dont l'échéance est passée ; un clic ouvre la facture.</li>
+  <li><b>Tableau mensuel</b> : facturé et encaissé, mois par mois.</li>
+  <li>Le bouton <span class="ui">⏱ Facturer des heures suivies</span> lance l'import des heures du Suivi du temps.</li>
+</ul>
+
+<h3 id="f-reglages">Réglages</h3>
+<p>À remplir en premier. Pensez à cliquer sur <span class="ui">💾 Enregistrer</span> (ou <code>Ctrl+S</code>) ; <span class="ui">Annuler</span> revient aux valeurs enregistrées.
+<span class="ui">Tout déplier</span> ouvre toutes les sections, et <span class="ui">📖 Manuel d'utilisation</span> ouvre ce manuel.</p>
+<table>
+  <tr><th>Section</th><th>Contenu</th></tr>
+  <tr><td>Mon entreprise (émetteur)</td><td>Nom, adresse, SIRET, contact, logo (bouton <span class="ui">Par défaut</span> pour revenir au logo d'origine).</td></tr>
+  <tr><td>Coordonnées bancaires</td><td>IBAN et BIC imprimés sur les factures.</td></tr>
+  <tr><td>Facturation par défaut</td><td>Régime de TVA (<b>franchise en base, art. 293 B</b> ou <b>assujetti</b>), délai de paiement, durée de validité des devis,
+      pourcentage d'acompte par défaut, nature de l'opération par défaut.</td></tr>
+  <tr><td>Plafonds micro-entreprise et franchise de TVA</td><td>Seuils suivis au tableau de bord, pour les prestations de services et pour le total ventes + services.
+      Les valeurs proposées sont indicatives : vérifiez-les sur urssaf.fr.</td></tr>
+  <tr><td>Sauvegarde &amp; archives</td><td>Dossiers des sauvegardes et des archives PDF, sauvegarde immédiate, export et restauration JSON, remise à zéro
+      (voir <a href="#donnees">Données et sauvegardes</a>).</td></tr>
+</table>
+
+<h3 id="f-clients">Clients</h3>
+<p>La liste des clients est à gauche ; un clic ouvre la fiche à droite. <span class="ui">＋ Nouveau client</span> crée une fiche vide.</p>
+<ul>
+  <li><b>Type</b> : professionnel ou particulier. Les clients professionnels reçoivent des factures électroniques Factur-X.</li>
+  <li><b>Nom / raison sociale</b>, <b>À l'attention de</b>, <b>Adresse</b>, <b>E-mail</b>, <b>Téléphone</b>.</li>
+  <li><b>SIREN / SIRET</b> et <b>N° TVA intracommunautaire</b> : le SIREN d'un client professionnel devient obligatoire avec la facturation électronique.</li>
+  <li><b>Remise habituelle (%)</b> : appliquée automatiquement aux nouveaux devis et factures de ce client (par exemple 15 % pour une association).</li>
+  <li><b>Notes internes</b> : jamais imprimées.</li>
+</ul>
+<p>Sous la fiche :</p>
+<ul>
+  <li><b>Documents</b> : tous les devis, factures et avoirs du client, avec leur statut.</li>
+  <li><b>Travail suivi</b> : les projets du Suivi du temps rattachés à ce client, avec les heures, les heures non facturées, le montant à facturer et la date du dernier travail.</li>
+  <li><span class="ui">＋ Facture pour ce client</span> crée une facture déjà adressée.</li>
+</ul>
+<div class="note">Un client renommé ici l'est aussi sur ses projets du Suivi du temps. Les clients se créent uniquement dans le Gestionnaire.</div>
+
+<h3 id="f-prestations">Prestations</h3>
+<p>Le catalogue de vos prestations habituelles : <b>libellé</b>, <b>détail</b>, <b>unité</b>, <b>prix unitaire HT</b>, <b>catégorie</b> et <b>type</b>.
+<span class="ui">＋ Prestation</span> ajoute une ligne. La ligne en cours de modification est mise en couleur.
+Dans l'éditeur d'un document, le menu « Ajouter une prestation du catalogue… » insère une prestation en une fois.</p>
+
+<h3 id="f-docs">Factures &amp; devis</h3>
+<p>La liste de tous vos documents avec <b>numéro</b>, <b>date</b>, <b>client et objet</b>, <b>montant</b>, <b>statut</b> et <b>échéance</b>.
+Les filtres permettent d'afficher un type (factures, devis, avoirs), une année ou un statut :</p>
+<div class="flow"><span>Brouillons</span><span>Émises (à encaisser)</span><span>En retard / expirés</span><span>Payées</span><span>Annulées par un avoir</span><span>Devis envoyés</span><span>Devis acceptés</span></div>
+<p><span class="ui">📊 Rapport d'heures (CSV)</span> exporte, pour vous seul, les heures facturées, les heures réelles et le nombre de sessions des documents affichés.</p>
+<p>Les numéros se suivent sans trou, par type et par année : <code>F</code> pour les factures, <code>D</code> pour les devis, <code>A</code> pour les avoirs.</p>
+
+<h3 id="f-editeur">L'éditeur de document</h3>
+<p>À gauche, le formulaire ; à droite, l'aperçu du document tel qu'il sera imprimé. Le formulaire est découpé en sections :</p>
+<h4>Client</h4>
+<p>Choisissez le client dans la liste, ou <span class="ui">＋ Nouveau</span> pour le créer sans quitter l'éditeur. Le lien « modifier la fiche » ouvre sa fiche.</p>
+<h4>Facture / Devis</h4>
+<p><b>Date d'émission</b>, <b>objet</b>, <b>nature de l'opération</b> (prestation de services, livraison de biens ou mixte) et
+<b>période de la prestation</b> (« Prestation du … au … »). La nature se déduit toute seule des catégories des lignes, mais reste modifiable.</p>
+<h4>Lignes</h4>
+<ul>
+  <li><span class="ui">+ Ligne</span> ajoute une ligne vide : désignation, quantité, unité, prix unitaire HT.</li>
+  <li><span class="ui">⏱ Importer des heures</span> reprend les heures du Suivi du temps (voir <a href="#t-facturer">Facturer les heures</a>).</li>
+  <li><b>Ajouter une prestation du catalogue…</b> insère une prestation enregistrée.</li>
+  <li>Chaque ligne peut avoir sa propre <b>remise</b>, en % de la ligne ou en euros.</li>
+  <li><b>Catégorie</b> et <b>type de prestation</b> ne sont pas imprimés : ils servent au <a href="#f-suivi">suivi financier</a> (taux URSSAF et impôt).</li>
+</ul>
+<h4>Remise globale</h4>
+<p>En % du total ou en montant fixe, avec un motif facultatif. Elle est détaillée sous le tableau et suit le devis dans la facture.</p>
+<h4>TVA, règlement &amp; notes</h4>
+<p><b>TVA</b> : franchise (mention « TVA non applicable, art. 293 B du CGI ») ou assujetti avec son taux.
+<b>Conditions de règlement</b>, <b>acompte à la signature</b> (devis uniquement) et une <b>note</b> visible sur le document.</p>
+<div class="tip">L'éditeur garde sa position de défilement pendant que vous saisissez : l'aperçu se met à jour sans vous renvoyer en haut.</div>
+
+<h3 id="f-cycle">Cycle de vie d'un document</h3>
+<div class="flow"><span>Brouillon</span><i>→</i><span>Émis (numéroté, verrouillé)</span><i>→</i><span>Payé</span></div>
+<ul>
+  <li><b>Brouillon</b> : librement modifiable. Boutons <span class="ui">Enregistrer le brouillon</span> et <span class="ui">Supprimer le brouillon</span>.</li>
+  <li><span class="ui">Émettre la facture</span> (ou <span class="ui">Finaliser le devis</span>) attribue le numéro définitif et <b>verrouille</b> le document.
+  Une copie PDF est archivée automatiquement.</li>
+  <li><span class="ui">Annuler l'émission</span> n'est possible que pour le <b>dernier numéro émis</b> et tant qu'il n'est pas payé : il redevient brouillon.</li>
+  <li><span class="ui">Dupliquer</span> crée une copie en brouillon, pratique pour une facture récurrente.</li>
+</ul>
+<div class="warn">Une facture émise ne se modifie plus : c'est une obligation légale. Pour la corriger, créez un <a href="#f-avoir">avoir</a>.</div>
+
+<h3 id="f-acompte">Devis, acompte et solde</h3>
+<ol class="steps">
+  <li>Créez le devis et réglez l'<b>acompte à la signature</b> (30 % par défaut, 0 = pas d'acompte). Le devis porte la mention « Bon pour accord ».</li>
+  <li><span class="ui">Finaliser le devis</span>, puis envoyez-le au client (PDF).</li>
+  <li>Selon la réponse : <span class="ui">✓ Accepté</span> ou <span class="ui">Refusé</span>. <span class="ui">Remettre « envoyé »</span> annule ce choix.</li>
+  <li>Devis accepté avec acompte : <span class="ui">Facture d'acompte (30 %)</span> crée la facture d'acompte.</li>
+  <li>À la fin du travail : <span class="ui">Facture de solde</span> crée la facture finale, qui <b>déduit automatiquement</b> les acomptes.
+  Sans acompte, le bouton s'appelle <span class="ui">Créer la facture</span>.</li>
+</ol>
+
+<h3 id="f-paiement">Paiements et retards</h3>
+<p>Sur une facture émise, le panneau <b>Règlement</b> demande la <b>date</b>, le <b>mode</b> (virement, chèque, carte bancaire, espèces, PayPal, autre)
+et une <b>référence</b> facultative, puis <span class="ui">✓ Marquer comme payée</span>. <span class="ui">Annuler le paiement</span> revient en arrière.</p>
+<p>Une facture non payée après son échéance passe <b>en retard</b> : elle apparaît en rouge dans la liste et sur le tableau de bord.
+Un devis dont la date de validité est passée est marqué <b>expiré</b>.</p>
+<p>Seules les factures payées comptent dans le <a href="#f-suivi">suivi financier</a>, à la date du paiement.</p>
+
+<h3 id="f-avoir">Avoirs et corrections</h3>
+<p>Sur une facture émise, <span class="ui">Créer un avoir</span> prépare un avoir qui reprend ses lignes. Ajustez-les si l'avoir est partiel, puis émettez-le.
+L'avoir se déduit du chiffre d'affaires ; il peut être marqué <b>remboursé</b> comme une facture est marquée payée.</p>
+<p>Les heures reprises sur une facture annulée par un avoir peuvent être refacturées : cochez « Inclure les sessions déjà facturées » lors de l'import des heures.</p>
+
+<h3 id="f-pdf">PDF et Factur-X</h3>
+<ul>
+  <li><span class="ui">📄 Enregistrer en PDF</span> produit un PDF A4 paginé (« Page 1 / 2 ») ; <span class="ui">🖨 Imprimer</span> l'envoie à l'imprimante.</li>
+  <li>Pour un <b>client professionnel</b>, les factures et avoirs sont des <b>factures électroniques Factur-X</b> (profil EN 16931) :
+  un PDF/A-3 contenant le fichier <code>factur-x.xml</code>, prêt pour la réforme de la facturation électronique.</li>
+  <li>Avant l'émission, un avertissement liste ce qui manque pour une Factur-X valide (SIREN, adresse…).</li>
+  <li>Les clients particuliers reçoivent un PDF simple.</li>
+  <li>Chaque document émis est archivé en PDF dans <code>Documents\DG-Dev Gestion\Archives\&lt;année&gt;</code>.</li>
+</ul>
+
+<h3 id="f-suivi">Suivi financier</h3>
+<p>Un bilan mois par mois de ce que vous avez <b>réellement encaissé</b>, et de ce qu'il faut mettre de côté.</p>
+<h4>Catégories et taux</h4>
+<p>Chaque ligne de facture porte une <b>catégorie</b> (par exemple « prestations de services » ou « ventes ») et un <b>type</b>.
+Pour chaque catégorie, indiquez le taux de cotisations <b>URSSAF</b> et le taux d'<b>impôt</b> en versement libératoire (VL).
+Le bouton <span class="ui">Compléter les taux</span> apparaît tant qu'un taux manque. Vous choisissez aussi la catégorie et le type par défaut.</p>
+<h4>Tableau mensuel</h4>
+<table>
+  <tr><th>Colonne</th><th>Signification</th></tr>
+  <tr><td>Encaissé</td><td>Factures payées dans le mois, avoirs déduits.</td></tr>
+  <tr><td>TVA à reverser</td><td>Seulement si vous êtes assujetti.</td></tr>
+  <tr><td>URSSAF / Impôt (VL)</td><td>Calculés avec le taux de chaque catégorie.</td></tr>
+  <tr><td>Réserve</td><td>Montant mis de côté pour les mois creux, la CFE, un gros achat.</td></tr>
+  <tr><td>Disponible</td><td>Ce qui reste une fois cotisations, impôt et réserve retirés.</td></tr>
+  <tr><td>Viré au perso</td><td>À saisir : ce que vous vous êtes versé.</td></tr>
+  <tr><td>Reste sur le compte pro</td><td>Solde cumulé, reporté d'une année sur l'autre.</td></tr>
+</table>
+<p>Le tableau de la <b>réserve</b> suit ce que vous y avez pris (colonne « Utilisée ») et son solde ; en rouge, la réserve ne couvre plus les dépenses.
+Le tableau <b>à déclarer</b> donne le chiffre d'affaires encaissé par catégorie, par mois et par trimestre, à reporter sur autoentrepreneur.urssaf.fr.</p>
+<p><span class="ui">＋ Année</span> commence le suivi de l'année suivante. Les exports CSV (année entière ou un mois) s'ouvrent dans Excel.</p>
+
+<h3 id="f-achats">Achats et charges</h3>
+<h4>Registre des achats</h4>
+<p>Obligatoire si vous vendez des marchandises. <span class="ui">＋ Achat</span> ajoute une ligne : date, fournisseur, désignation, nature
+(marchandises revendues, matériel acheté pour la vente…), n° de facture fournisseur, règlement, montant TTC et dont TVA.
+Les totaux sont calculés par année, et le registre s'exporte en CSV. Gardez les pièces justificatives.</p>
+<h4>Charges</h4>
+<p>Vos dépenses régulières (abonnements, assurance, logiciels…). <span class="ui">＋ Charge</span> : libellé, fournisseur, catégorie,
+fréquence, montant TTC, date de début et de fin. Le résumé montre le total des <b>charges par mois</b> (charges en cours ramenées au mois)
+et les <b>échéances de l'année</b>. Une charge terminée ou pas encore commencée est grisée. Export CSV avec <span class="ui">⬇ Exporter les charges</span>.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section class="part" id="temps">
+<h2 style="--k:var(--violet)">3. Suivi du temps</h2>
+<div class="body">
+
+<h3 id="t-fenetre">La fenêtre principale</h3>
+<ul>
+  <li>En haut : boutons <span class="ui">🧾 Gestionnaire de facturation</span>, <span class="ui">📊 Tableau de bord</span>, <span class="ui">🌓 Thème</span> et <span class="ui">⚙ Réglages</span>.</li>
+  <li><b>En cours</b> : le projet suivi, la sous-tâche choisie, le chronomètre et le bouton <span class="ui">Démarrer</span> / <span class="ui">Arrêter</span>.</li>
+  <li><b>Projets</b> (à gauche) : vos projets sous forme de cartes, avec le client (« Pour le compte de … ») et les alertes de budget.</li>
+  <li><b>Suivi automatique</b> et <b>Récap &amp; facturation</b> (à droite).</li>
+</ul>
+
+<h3 id="t-projets">Projets</h3>
+<p><span class="ui">＋ Ajouter</span> crée un projet, <span class="ui">Modifier</span> et <span class="ui">Supprimer</span> agissent sur le projet sélectionné
+(un double-clic sur une carte l'ouvre aussi).</p>
+<table>
+  <tr><th>Champ</th><th>Usage</th></tr>
+  <tr><td>Nom du projet</td><td>Affiché sur la carte et dans les factures.</td></tr>
+  <tr><td>Taux horaire (€/h)</td><td>Sert au calcul du montant et au prix des lignes importées dans une facture. Vide = non défini.</td></tr>
+  <tr><td>Budget d'heures / Budget financier</td><td>Facultatifs. La carte affiche « ⚠ proche du budget » puis « ⚠ budget dépassé ».</td></tr>
+  <tr><td>Arrondi facturable</td><td>Temps réel, ou arrondi au quart d'heure, à la demi-heure, à l'heure.</td></tr>
+  <tr><td>Processus de la fenêtre active</td><td>Pour le suivi automatique : noms d'exécutables sans « .exe », séparés par « ; » (ex. <code>Code;devenv;chrome</code>).
+      <span class="ui">Parcourir…</span> permet de choisir le programme.</td></tr>
+  <tr><td>Titre de fenêtre contient</td><td>Facultatif : le titre de la fenêtre doit aussi contenir ce texte (ex. le nom du client).</td></tr>
+  <tr><td>Client</td><td>Le client facturé, choisi parmi ceux du Gestionnaire (champ de recherche 🔍).</td></tr>
+  <tr><td>N° de commande / Référence devis</td><td>Facultatifs ; imprimés sur la facture (le n° de commande va aussi dans la Factur-X).</td></tr>
+</table>
+
+<h3 id="t-sous-taches">Sous-tâches</h3>
+<p><span class="ui">Sous-tâches</span> ouvre la liste des sous-tâches du projet sélectionné (ex. « Maquette », « Corrections »).
+Ajoutez-en avec le champ du bas, puis <span class="ui">Renommer</span> ou <span class="ui">Supprimer</span>.
+Choisissez la sous-tâche dans la liste « Sous-tâche » avant de démarrer : elle sera enregistrée avec la session, et peut regrouper les lignes de facture.</p>
+
+<h3 id="t-chrono">Chronomètre manuel</h3>
+<ol class="steps">
+  <li>Cliquez sur une carte de projet pour le sélectionner.</li>
+  <li>Choisissez éventuellement une sous-tâche.</li>
+  <li><span class="ui">Démarrer</span> : le chronomètre tourne. <span class="ui">Arrêter</span> enregistre la session.</li>
+</ol>
+<p>Le raccourci clavier global (voir <a href="#t-reglages">Réglages</a>) et le menu de l'icône de notification permettent aussi de démarrer ou d'arrêter.</p>
+<div class="note">Le suivi manuel est prioritaire : pendant qu'il tourne, le suivi automatique ne compte pas en double.</div>
+
+<h3 id="t-auto">Suivi automatique</h3>
+<p>Cochez <b>Activer le suivi automatique</b>. Le chronomètre démarre seul dès que la fenêtre active correspond au processus
+(et au titre, s'il est renseigné) d'un projet, et s'arrête quand vous changez de programme.</p>
+<ul>
+  <li><b>Pause après inactivité (min)</b> : sans clavier ni souris pendant ce délai, le suivi se met en pause.</li>
+  <li>Le panneau affiche la fenêtre active détectée et le temps d'inactivité, pratique pour vérifier vos réglages.</li>
+</ul>
+<div class="tip">Pour séparer deux clients qui utilisent le même programme (par exemple VS Code), renseignez le champ « Titre de fenêtre contient »
+avec le nom du dossier ou du client.</div>
+
+<h3 id="t-recap">Récap &amp; facturation</h3>
+<p>Pour le projet sélectionné et la <b>période</b> choisie (tout, ce mois-ci, cette semaine, ou période personnalisée) :</p>
+<ul>
+  <li><b>Réel</b> (temps mesuré), <b>Facturé</b> (après arrondi) et <b>Montant</b>.</li>
+  <li><b>Budget horaire</b> et <b>Budget financier</b> consommés.</li>
+  <li><b>Déjà facturé</b> et <b>À facturer</b>.</li>
+</ul>
+<p>Boutons : <span class="ui">Historique…</span>, <span class="ui">Facturer les heures…</span>, et les exports CSV du récap ou des sessions du projet.</p>
+
+<h3 id="t-historique">Historique des sessions</h3>
+<p>Toutes les sessions du projet : date, heures de début et de fin, durée, type (auto ou manuel), sous-tâche et note.</p>
+<ul>
+  <li><span class="ui">＋ Ajouter</span> saisit une session oubliée.</li>
+  <li>Sélectionnez une ligne (elle passe en orange) puis <span class="ui">Modifier</span>, ou double-cliquez dessus. Vous pouvez corriger la date, les heures,
+  la sous-tâche et la note. Laisser la fin vide signifie « en cours ».</li>
+  <li><span class="ui">Supprimer</span> efface la session sélectionnée après confirmation.</li>
+</ul>
+
+<h3 id="t-facturer">Facturer les heures</h3>
+<ol class="steps">
+  <li>Dans le récap du projet, <span class="ui">Facturer les heures…</span> (ou, dans le Gestionnaire, <span class="ui">⏱ Facturer des heures suivies</span> /
+  <span class="ui">⏱ Importer des heures</span> dans une facture).</li>
+  <li>Choisissez le projet, la période et le <b>regroupement</b> : une ligne par tâche, une seule ligne, une ligne par jour ou par mois.</li>
+  <li><span class="ui">Ajouter</span> : les lignes sont créées avec le taux horaire du projet (à saisir s'il n'en a pas).</li>
+</ol>
+<p>Les sessions reprises sur une facture (brouillon ou émise) sont marquées et ne sont plus proposées, ce qui évite de facturer deux fois.
+Le récap les compte en « Déjà facturé ».</p>
+
+<h3 id="t-dashboard">Tableau de bord du temps</h3>
+<ul>
+  <li><b>Temps travaillé</b> cette semaine et ce mois-ci, tous projets.</li>
+  <li><b>Cumul</b> depuis le début : heures totales et nombre de projets.</li>
+  <li><b>Projets à surveiller</b> : ceux qui approchent ou dépassent leur budget.</li>
+  <li><span class="ui">Exporter (CSV)…</span> garde une trace des chiffres.</li>
+  <li><span class="ui">Remettre à zéro</span> fait repartir le cumul de maintenant, <b>sans effacer aucune session</b> ;
+  <span class="ui">Repartir du début</span> rétablit le cumul complet.</li>
+</ul>
+
+<h3 id="t-reglages">Réglages</h3>
+<table>
+  <tr><th>Réglage</th><th>Effet</th></tr>
+  <tr><td>Thème clair</td><td>Bascule toute l'application entre thème clair et sombre.</td></tr>
+  <tr><td>Démarrer automatiquement avec Windows</td><td>Lance DG-Dev Gestion à l'ouverture de session.</td></tr>
+  <tr><td>Réduire dans la zone de notification</td><td>Le Suivi du temps se range dans une icône près de l'horloge. Son menu propose
+      <b>Afficher</b>, <b>Démarrer / Arrêter</b> et <b>Quitter</b> ; l'infobulle montre le temps écoulé.</td></tr>
+  <tr><td>Raccourci clavier global</td><td>Démarre ou arrête le chronomètre depuis n'importe quel programme (ex. <code>Ctrl+Alt+S</code>, au moins un modificateur). Vide = désactivé.</td></tr>
+  <tr><td>Base de données</td><td>Dossier des données, sauvegarde et restauration (voir ci-dessous).</td></tr>
+  <tr><td>Export (tous les projets)</td><td>Récap global et détail de toutes les sessions, en CSV.</td></tr>
+</table>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section class="part" id="donnees">
+<h2 style="--k:var(--sun)">4. Données et sauvegardes</h2>
+<div class="body">
+<p>Toutes les données (temps, clients, documents, réglages) sont dans une seule base locale :
+<code>%APPDATA%\SuiviTemps\suivitemps.db</code>. Elle n'est pas dans le dossier d'installation : désinstaller l'application ne la supprime pas.</p>
+<table>
+  <tr><th>Protection</th><th>Où</th><th>Comment</th></tr>
+  <tr><td>Sauvegarde automatique</td><td><code>Documents\DG-Dev Gestion\Sauvegardes</code></td><td>Chaque jour au démarrage ; les 30 dernières sont gardées.</td></tr>
+  <tr><td>Sauvegarde à la demande</td><td>Même dossier</td><td>Gestionnaire › Réglages › <span class="ui">💾 Sauvegarder maintenant</span>, ou Suivi du temps › Réglages › <span class="ui">Sauvegarder…</span></td></tr>
+  <tr><td>Archives PDF</td><td><code>Documents\DG-Dev Gestion\Archives\&lt;année&gt;</code></td><td>Automatique à chaque émission.</td></tr>
+  <tr><td>Export JSON</td><td>Au choix</td><td>Facturation seule, lisible aussi par la version navigateur : <span class="ui">⬇ Exporter (JSON)</span> / <span class="ui">⬆ Restaurer un export…</span></td></tr>
+</table>
+<p>Les dossiers de sauvegarde et d'archives se changent dans Gestionnaire › Réglages (clé USB, dossier synchronisé…). Le changement s'applique tout de suite.</p>
+<h4>Restaurer</h4>
+<p>Suivi du temps › Réglages › <span class="ui">Restaurer…</span>, puis choisissez un fichier <code>suivitemps-….db</code>. Les données actuelles sont remplacées.</p>
+<h4>Déplacer la base</h4>
+<p>Suivi du temps › Réglages › Dossier des données › <span class="ui">Changer…</span>. La base est déplacée au prochain redémarrage, après vérification de la copie ;
+l'ancienne est gardée sous un autre nom. <span class="ui">Annuler le déplacement</span> renonce avant le redémarrage.</p>
+<div class="warn">Évitez de placer la base elle-même dans OneDrive, Google Drive ou Dropbox : la synchronisation peut l'abîmer pendant l'utilisation.
+Les <b>sauvegardes</b>, en revanche, peuvent y aller sans risque.</div>
+<h4>Repartir à zéro</h4>
+<p>Après vos essais : Gestionnaire › Réglages › <span class="ui">Repartir à zéro…</span>. Sont effacés les factures, devis, avoirs, achats, charges et le suivi financier
+(les clients et prestations au choix). Les réglages sont gardés, les heures du Suivi du temps ne sont pas touchées (celles qui étaient facturées redeviennent « à facturer »).
+Une sauvegarde est faite juste avant ; il faut taper <code>EFFACER</code> pour confirmer.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section class="part" id="faq">
+<h2 style="--k:var(--coral)">5. Questions fréquentes</h2>
+<div class="body">
+<h4>Je me suis trompé sur une facture déjà émise.</h4>
+<p>Si c'est la dernière émise et qu'elle n'est pas payée : <span class="ui">Annuler l'émission</span>, corrigez, puis émettez à nouveau.
+Sinon : <span class="ui">Créer un avoir</span>, puis une nouvelle facture (<span class="ui">Dupliquer</span> aide à la refaire).</p>
+<h4>Mes heures n'apparaissent pas dans l'import.</h4>
+<p>Vérifiez la période choisie et que les sessions ne sont pas déjà sur une autre facture (même en brouillon).
+Pour refacturer après un avoir, cochez « Inclure les sessions déjà facturées ».</p>
+<h4>Le suivi automatique ne démarre pas.</h4>
+<p>Regardez la ligne « Fenêtre active » du panneau Suivi automatique : le nom affiché doit correspondre exactement au processus saisi dans le projet,
+sans « .exe ». Si un titre est demandé, il doit aussi être contenu dans le titre de la fenêtre.</p>
+<h4>Le chronomètre s'est arrêté tout seul.</h4>
+<p>C'est la pause après inactivité du suivi automatique. Augmentez le délai si besoin, ou ajoutez le temps manquant dans l'Historique.</p>
+<h4>Où trouver la fenêtre du Suivi du temps une fois fermée ?</h4>
+<p>Bouton <span class="ui">⏱ Suivi du temps</span> du Gestionnaire, ou l'icône près de l'horloge si la zone de notification est activée.</p>
+<h4>Je change d'ordinateur.</h4>
+<p>Installez l'application sur le nouveau poste, copiez-y votre dernière sauvegarde, puis Réglages › <span class="ui">Restaurer…</span>.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section class="part" id="glossaire">
+<h2 style="--k:var(--pink)">6. Glossaire</h2>
+<div class="body">
+<table>
+  <tr><th>Terme</th><th>Définition</th></tr>
+  <tr><td>Acompte</td><td>Part du prix payée à la signature du devis, déduite ensuite de la facture de solde.</td></tr>
+  <tr><td>Avoir</td><td>Document qui annule tout ou partie d'une facture émise.</td></tr>
+  <tr><td>Brouillon</td><td>Document pas encore émis, sans numéro définitif, librement modifiable.</td></tr>
+  <tr><td>Factur-X</td><td>Format de facture électronique : un PDF lisible qui contient aussi les données en XML.</td></tr>
+  <tr><td>Franchise en base de TVA</td><td>Régime où vous ne facturez pas de TVA (art. 293 B du CGI), tant que vous restez sous le seuil.</td></tr>
+  <tr><td>Session</td><td>Une période de travail mesurée sur un projet, du démarrage à l'arrêt du chronomètre.</td></tr>
+  <tr><td>Sous-tâche</td><td>Subdivision d'un projet (ex. « Maquette »), choisie avant de démarrer le chronomètre.</td></tr>
+  <tr><td>Versement libératoire (VL)</td><td>Option où l'impôt sur le revenu est payé avec les cotisations, en pourcentage du chiffre d'affaires.</td></tr>
+</table>
+<p style="color:var(--muted);margin-top:18px">Contact et assistance : <a href="https://dg-dev.pro/" target="_blank" rel="noopener">dg-dev.pro</a></p>
+</div>
+</section>
+
+</main>
+</div>
+</body>
+</html>

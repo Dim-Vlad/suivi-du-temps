@@ -153,6 +153,8 @@ Résultat : `Output\DGDevGestion-Setup-1.8.0.exe`.
    règlent dans Facturation › Réglages.
 5. **Récap & export** : total heures + montant par projet, export CSV (récap ou détail des sessions).
 
+Le **manuel d'utilisation** complet s'ouvre dans Facturation › Réglages › « 📖 Manuel d'utilisation ».
+
 ### Trouver le nom d'un exécutable
 Le panneau « Suivi automatique » affiche en direct la **fenêtre active** (nom du processus).
 Mettez au premier plan le logiciel voulu, lisez le nom affiché, et saisissez-le dans le champ
@@ -180,6 +182,8 @@ Mettez au premier plan le logiciel voulu, lisez le nom affiché, et saisissez-le
   `HistoryDialog`, `SessionEditDialog`, `BillingWindow` (Facturation), `SettingsDialog`
 - `Facturation/` — l'outil web de facturation (HTML/CSS/JS), embarqué dans l'exe et servi à
   `BillingWindow` ; copie du projet « Facturation DG-Dev »
+  - `Facturation/manuel.html` — **manuel d'utilisation**, ouvert depuis Facturation › Réglages ›
+    « 📖 Manuel d'utilisation ». ⚠️ À mettre à jour à chaque fonctionnalité ajoutée, modifiée ou retirée.
 - `publish.ps1` — script de publication (exe autonome)
 - `installer.iss` — script Inno Setup (installeur)
 

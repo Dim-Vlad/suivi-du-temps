@@ -1998,6 +1998,7 @@ ${lines}
     app.innerHTML = `
       <div class="page-head sticky"><h2>Réglages</h2>
         <button class="btn btn-sm" id="s_foldAll" type="button"></button>
+        <button class="btn btn-sm" id="s_manual" type="button" title="Toutes les fonctionnalités du logiciel expliquées pas à pas">📖 Manuel d'utilisation</button>
         <div class="spacer"></div><span class="dirty-flag" id="s_dirty"></span>
         <button class="btn" id="s_cancel" type="button">Annuler</button>
         <button class="btn btn-primary" id="s_save" type="button" title="Ctrl+S">💾 Enregistrer</button></div>
@@ -2093,6 +2094,7 @@ ${lines}
       if (x.open) foldsOpen.add(x.dataset.fold); else foldsOpen.delete(x.dataset.fold);
       growAll(x); foldUI();
     }));
+    $("#s_manual").addEventListener("click", openManual);
     $("#s_foldAll").addEventListener("click", () => { const all = $$("details.fold", root), open = !all.every((x) => x.open); all.forEach((x) => { x.open = open; }); });
     $("#s_save").addEventListener("click", () => { commitSettings(); dirtyUI(); toast("Réglages enregistrés"); });
     $("#s_cancel").addEventListener("click", () => { setDraft = null; renderSettings(); toast("Modifications annulées"); });
@@ -2151,6 +2153,26 @@ ${lines}
       };
       r.readAsDataURL(file);
     });
+  }
+
+  /* =================== Manuel d'utilisation =================== */
+  // Le manuel (manuel.html, à côté de index.html) s'ouvre par-dessus l'application, dans le même thème.
+  function openManual() {
+    if ($(".manual-back")) return;
+    const back = document.createElement("div");
+    back.className = "manual-back";
+    back.innerHTML = `<div class="manual" role="dialog" aria-modal="true" aria-label="Manuel d'utilisation">
+      <div class="panel-head">📖 Manuel d'utilisation<span class="spacer"></span><button class="btn btn-sm" type="button" data-mclose>✕ Fermer</button></div>
+      <iframe src="manuel.html" title="Manuel d'utilisation"></iframe></div>`;
+    const close = () => { document.removeEventListener("keydown", onKey, true); back.remove(); };
+    const onKey = (ev) => { if (ev.key === "Escape") { ev.stopPropagation(); close(); } };
+    back.addEventListener("mousedown", (ev) => { if (ev.target === back) close(); });
+    $("[data-mclose]", back).addEventListener("click", close);
+    document.addEventListener("keydown", onKey, true);
+    document.body.appendChild(back);
+    // Échap fonctionne aussi quand le focus est dans le manuel.
+    const frame = $("iframe", back);
+    frame.addEventListener("load", () => { try { frame.contentWindow.addEventListener("keydown", onKey); } catch (_) { /* autre origine */ } });
   }
 
   /* =================== Repartir à zéro =================== */
