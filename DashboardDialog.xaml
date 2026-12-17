@@ -23,27 +23,36 @@
             <StackPanel>
 
                 <!-- Temps travaillé -->
-                <TextBlock Text="Temps travaillé (tous projets)" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                    <Border Width="4" Height="16" CornerRadius="2" Background="{DynamicResource CTeal}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="Temps travaillé (tous projets)" FontSize="14" FontWeight="SemiBold"/>
+                </StackPanel>
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="12"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <Border Grid.Column="0" Background="{DynamicResource Surface}" CornerRadius="12" Padding="16">
+                    <Border Grid.Column="0" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="16">
                         <StackPanel>
-                            <TextBlock Text="Cette semaine" Style="{StaticResource Muted}"/>
-                            <TextBlock x:Name="WeekHours" Text="—" FontSize="22" FontWeight="Bold" Margin="0,4,0,0"/>
-                            <TextBlock x:Name="WeekAmount" Text="—" FontSize="14" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource Success}" Margin="0,2,0,0"/>
+                            <Border Height="4" CornerRadius="15,15,0,0" Background="{DynamicResource CTeal}"/>
+                            <StackPanel Margin="16,12,16,16">
+                                <TextBlock Text="Cette semaine" Foreground="{DynamicResource CTeal}" FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="WeekHours" Text="—" FontSize="22" FontWeight="Bold" Margin="0,4,0,0"/>
+                                <TextBlock x:Name="WeekAmount" Text="—" FontSize="14" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource CTeal}" Margin="0,2,0,0"/>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
-                    <Border Grid.Column="2" Background="{DynamicResource Surface}" CornerRadius="12" Padding="16">
+                    <Border Grid.Column="2" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="16">
                         <StackPanel>
-                            <TextBlock Text="Ce mois-ci" Style="{StaticResource Muted}"/>
-                            <TextBlock x:Name="MonthHours" Text="—" FontSize="22" FontWeight="Bold" Margin="0,4,0,0"/>
-                            <TextBlock x:Name="MonthAmount" Text="—" FontSize="14" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource Success}" Margin="0,2,0,0"/>
+                            <Border Height="4" CornerRadius="15,15,0,0" Background="{DynamicResource CSky}"/>
+                            <StackPanel Margin="16,12,16,16">
+                                <TextBlock Text="Ce mois-ci" Foreground="{DynamicResource CSky}" FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="MonthHours" Text="—" FontSize="22" FontWeight="Bold" Margin="0,4,0,0"/>
+                                <TextBlock x:Name="MonthAmount" Text="—" FontSize="14" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource CSky}" Margin="0,2,0,0"/>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
                 </Grid>
@@ -55,6 +64,7 @@
                         <Button x:Name="BtnCumulFull" Content="Repartir du début" Click="CumulFull_Click" Margin="0,0,8,0" Visibility="Collapsed"/>
                         <Button Content="Remettre à zéro" Click="CumulReset_Click"/>
                     </StackPanel>
+                    <Border Width="4" Height="16" CornerRadius="2" Background="{DynamicResource CSun}" Margin="0,0,8,0" VerticalAlignment="Center"/>
                     <TextBlock x:Name="CumulTitle" Text="Cumul (tous projets, depuis le début)" FontSize="14" FontWeight="SemiBold"
                                VerticalAlignment="Center" TextWrapping="Wrap"/>
                 </DockPanel>
@@ -64,28 +74,38 @@
                         <ColumnDefinition Width="12"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <Border Grid.Column="0" Background="{DynamicResource Surface}" CornerRadius="12" Padding="16">
+                    <Border Grid.Column="0" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="16">
                         <StackPanel>
-                            <TextBlock Text="Heures totales" Style="{StaticResource Muted}" TextWrapping="Wrap"/>
-                            <TextBlock x:Name="TotalAllHours" Text="—" FontSize="20" FontWeight="Bold" Margin="0,4,0,0"/>
+                            <Border Height="4" CornerRadius="15,15,0,0" Background="{DynamicResource CSun}"/>
+                            <StackPanel Margin="16,12,16,16">
+                                <TextBlock Text="Heures totales" Foreground="{DynamicResource CSun}" FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="TotalAllHours" Text="—" FontSize="22" FontWeight="Bold" Margin="0,4,0,0"/>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
-                    <Border Grid.Column="2" Background="{DynamicResource Surface}" CornerRadius="12" Padding="16">
+                    <Border Grid.Column="2" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="16">
                         <StackPanel>
-                            <TextBlock Text="Projets" Style="{StaticResource Muted}" TextWrapping="Wrap"/>
-                            <TextBlock x:Name="ProjectCount" Text="—" FontSize="20" FontWeight="Bold" Margin="0,4,0,0"/>
+                            <Border Height="4" CornerRadius="15,15,0,0" Background="{DynamicResource CViolet}"/>
+                            <StackPanel Margin="16,12,16,16">
+                                <TextBlock Text="Projets" Foreground="{DynamicResource CViolet}" FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="ProjectCount" Text="—" FontSize="22" FontWeight="Bold" Margin="0,4,0,0"/>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
                 </Grid>
 
                 <!-- Budgets -->
-                <TextBlock Text="Projets à surveiller (budget)" FontSize="14" FontWeight="SemiBold" Margin="0,20,0,8"/>
-                <Border Background="{DynamicResource Surface}" CornerRadius="12" Padding="8">
+                <StackPanel Orientation="Horizontal" Margin="0,20,0,8">
+                    <Border Width="4" Height="16" CornerRadius="2" Background="{DynamicResource CCoral}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="Projets à surveiller (budget)" FontSize="14" FontWeight="SemiBold"/>
+                </StackPanel>
+                <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="16" Padding="8">
                     <StackPanel>
                         <ItemsControl x:Name="BudgetList">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Background="{DynamicResource Surface2}" CornerRadius="8" Padding="12,8" Margin="4">
+                                    <Border Background="{DynamicResource Surface2}" CornerRadius="8" Padding="12,8" Margin="4"
+                                            BorderBrush="{Binding BadgeBrush}" BorderThickness="3,0,0,0">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*"/>
@@ -95,8 +115,12 @@
                                                 <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
                                                 <TextBlock Text="{Binding Detail}" Style="{StaticResource Muted}" Margin="0,2,0,0"/>
                                             </StackPanel>
-                                            <TextBlock Grid.Column="1" Text="{Binding Badge}" Foreground="{Binding BadgeBrush}"
-                                                       FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                                            <!-- Pastille : fond teinté (couleur à 15 %) sous le texte en couleur pleine -->
+                                            <Grid Grid.Column="1" VerticalAlignment="Center">
+                                                <Border CornerRadius="10" Background="{Binding BadgeBrush}" Opacity="0.15"/>
+                                                <TextBlock Text="{Binding Badge}" Foreground="{Binding BadgeBrush}"
+                                                           FontWeight="SemiBold" FontSize="12" Margin="10,3"/>
+                                            </Grid>
                                         </Grid>
                                     </Border>
                                 </DataTemplate>

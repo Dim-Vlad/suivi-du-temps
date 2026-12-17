@@ -20,38 +20,56 @@ public static class ThemeManager
 
     private static readonly Dictionary<string, string> Dark = new()
     {
-        ["Bg"] = "#0F172A",
-        ["Surface"] = "#1E293B",
-        ["Surface2"] = "#273449",
-        ["Surface2Hover"] = "#2F3E55",
-        ["Border"] = "#334155",
-        ["Text"] = "#E2E8F0",
-        ["TextMuted"] = "#94A3B8",
-        ["Accent"] = "#2F7AB4",       // bleu « brand » du portfolio
-        ["AccentText"] = "#FFFFFF",
-        ["Success"] = "#34D399",
-        ["Danger"] = "#F87171",
-        ["Invoice"] = "#9C2A5A",      // bordeaux « accent » du portfolio
-        ["InvoiceText"] = "#FFFFFF",
-        ["HoverOverlay"] = "#FFFFFF", // voile clair : éclaircit au survol
+        ["Bg"] = "#13141F", // fond de page (facturation --bg)
+        ["Surface"] = "#1B1D2B", // cadres (--panel)
+        ["Surface2"] = "#151724", // champs, boutons, cartes (--field)
+        ["Surface2Hover"] = "#222538",
+        ["Selected"] = "#21373F", // ligne sélectionnée (teinte de l'accent)
+        ["SelectedWarn"] = "#3E362F", // ligne sélectionnée de l'historique (teinte orange)
+        ["Border"] = "#2D3142", // contours (--line)
+        ["Text"] = "#E8EAF2", // texte (--ink)
+        ["TextMuted"] = "#A0A6B8", // texte secondaire (--muted)
+        ["Accent"] = "#3FBFA6", // sarcelle DG-Dev (--accent)
+        ["AccentText"] = "#0C1F1B",
+        ["Success"] = "#3FBFA6", // montants, chrono (--ok)
+        ["Warn"] = "#E0A640", // --warn
+        ["Danger"] = "#E07070", // --danger
+        ["Invoice"] = "#F07FB2", // bouton Facturer (--c-pink)
+        ["InvoiceText"] = "#2A0F1C",
+        ["HoverOverlay"] = "#FFFFFF",
+        ["CTeal"] = "#3FBFA6",
+        ["CSky"] = "#6EA8F5",
+        ["CSun"] = "#F2C14E",
+        ["CCoral"] = "#F48A6C",
+        ["CViolet"] = "#A98CF5",
+        ["CPink"] = "#F07FB2", // palette « joyeuse » de la facturation
     };
 
     private static readonly Dictionary<string, string> Light = new()
     {
-        ["Bg"] = "#EEF2F7",
-        ["Surface"] = "#FFFFFF",
-        ["Surface2"] = "#E7EDF4",
-        ["Surface2Hover"] = "#D7E0EC",
-        ["Border"] = "#CBD5E1",
-        ["Text"] = "#0F172A",
-        ["TextMuted"] = "#64748B",
-        ["Accent"] = "#2A6EA8",       // bleu « brand » du portfolio (clair)
+        ["Bg"] = "#EFF1F5", // fond de page (facturation --bg)
+        ["Surface"] = "#FFFFFF", // cadres (--panel)
+        ["Surface2"] = "#F6F7FA", // champs, boutons, cartes (--field)
+        ["Surface2Hover"] = "#ECEEF3",
+        ["Selected"] = "#DCEFEA", // ligne sélectionnée (teinte de l'accent)
+        ["SelectedWarn"] = "#F2E8D9", // ligne sélectionnée de l'historique (teinte orange)
+        ["Border"] = "#E0E2EA", // contours (--line)
+        ["Text"] = "#1D1F3B", // texte (--ink)
+        ["TextMuted"] = "#5B6275", // texte secondaire (--muted)
+        ["Accent"] = "#17806E", // sarcelle DG-Dev (--accent)
         ["AccentText"] = "#FFFFFF",
-        ["Success"] = "#059669",
-        ["Danger"] = "#DC2626",
-        ["Invoice"] = "#8A234F",      // bordeaux « accent » du portfolio (clair)
+        ["Success"] = "#17806E", // montants, chrono (--ok)
+        ["Warn"] = "#A86A00", // --warn
+        ["Danger"] = "#B23A3A", // --danger
+        ["Invoice"] = "#CF4A86", // bouton Facturer (--c-pink)
         ["InvoiceText"] = "#FFFFFF",
-        ["HoverOverlay"] = "#0F172A", // voile foncé : assombrit au survol
+        ["HoverOverlay"] = "#1D1F3B",
+        ["CTeal"] = "#17806E",
+        ["CSky"] = "#2F74D0",
+        ["CSun"] = "#D98E04",
+        ["CCoral"] = "#E05A3A",
+        ["CViolet"] = "#7A54D0",
+        ["CPink"] = "#CF4A86",
     };
 
     public static void Apply(Theme theme)

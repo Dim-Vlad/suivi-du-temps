@@ -4,21 +4,30 @@
              xmlns:prim="clr-namespace:System.Windows.Controls.Primitives;assembly=PresentationFramework"
              ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
-        <!-- Palette -->
-        <SolidColorBrush x:Key="Bg"        Color="#0F172A"/>
-        <SolidColorBrush x:Key="Surface"   Color="#1E293B"/>
-        <SolidColorBrush x:Key="Surface2"  Color="#273449"/>
-        <SolidColorBrush x:Key="Surface2Hover" Color="#2F3E55"/>
-        <SolidColorBrush x:Key="Border"    Color="#334155"/>
-        <SolidColorBrush x:Key="Text"      Color="#E2E8F0"/>
-        <SolidColorBrush x:Key="TextMuted" Color="#94A3B8"/>
-        <SolidColorBrush x:Key="Accent"    Color="#2F7AB4"/>
-        <SolidColorBrush x:Key="AccentText" Color="#FFFFFF"/>
-        <SolidColorBrush x:Key="Success"   Color="#34D399"/>
-        <SolidColorBrush x:Key="Warn"      Color="#FBBF24"/>
-        <SolidColorBrush x:Key="Danger"    Color="#F87171"/>
-        <SolidColorBrush x:Key="Invoice"   Color="#9C2A5A"/>
-        <SolidColorBrush x:Key="InvoiceText" Color="#FFFFFF"/>
+        <!-- Palette : mêmes couleurs que la facturation (logo DG-Dev : marine + sarcelle). Valeurs du thème sombre ; ThemeManager les bascule. -->
+        <SolidColorBrush x:Key="Bg" Color="#13141F"/>
+        <SolidColorBrush x:Key="Surface" Color="#1B1D2B"/>
+        <SolidColorBrush x:Key="Surface2" Color="#151724"/>
+        <SolidColorBrush x:Key="Surface2Hover" Color="#222538"/>
+        <SolidColorBrush x:Key="Selected" Color="#21373F"/>
+        <SolidColorBrush x:Key="SelectedWarn" Color="#3E362F"/>
+        <SolidColorBrush x:Key="Border" Color="#2D3142"/>
+        <SolidColorBrush x:Key="Text" Color="#E8EAF2"/>
+        <SolidColorBrush x:Key="TextMuted" Color="#A0A6B8"/>
+        <SolidColorBrush x:Key="Accent" Color="#3FBFA6"/>
+        <SolidColorBrush x:Key="AccentText" Color="#0C1F1B"/>
+        <SolidColorBrush x:Key="Success" Color="#3FBFA6"/>
+        <SolidColorBrush x:Key="Warn" Color="#E0A640"/>
+        <SolidColorBrush x:Key="Danger" Color="#E07070"/>
+        <SolidColorBrush x:Key="Invoice" Color="#F07FB2"/>
+        <SolidColorBrush x:Key="InvoiceText" Color="#2A0F1C"/>
+        <!-- Palette « joyeuse » de la facturation (KPI, titres de sections, jauges) -->
+        <SolidColorBrush x:Key="CTeal" Color="#3FBFA6"/>
+        <SolidColorBrush x:Key="CSky" Color="#6EA8F5"/>
+        <SolidColorBrush x:Key="CSun" Color="#F2C14E"/>
+        <SolidColorBrush x:Key="CCoral" Color="#F48A6C"/>
+        <SolidColorBrush x:Key="CViolet" Color="#A98CF5"/>
+        <SolidColorBrush x:Key="CPink" Color="#F07FB2"/>
         <!-- Voile de survol des boutons : clair en thème sombre (éclaircit),
              foncé en thème clair (assombrit) — visible dans les deux cas. -->
         <SolidColorBrush x:Key="HoverOverlay" Color="#FFFFFF"/>
@@ -38,7 +47,8 @@
         <Style TargetType="Button">
             <Setter Property="Background" Value="{DynamicResource Surface2}"/>
             <Setter Property="Foreground" Value="{DynamicResource Text}"/>
-            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Border}"/>
+            <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="14,8"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="FontFamily" Value="Segoe UI"/>
@@ -47,9 +57,10 @@
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
                 <Setter.Value>
-                    <!-- Boutons sans effet de survol : ils gardent simplement leur couleur. -->
+                    <!-- Comme les boutons de la facturation : fond fixe, contour qui passe à l'accent au survol. -->
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="b" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
                                 CornerRadius="8" Padding="{TemplateBinding Padding}"
                                 SnapsToDevicePixels="True">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -79,37 +90,72 @@
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <Style x:Key="AccentButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Background" Value="{DynamicResource Accent}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
             <Setter Property="Foreground" Value="{DynamicResource AccentText}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <Style x:Key="InvoiceButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Background" Value="{DynamicResource Invoice}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Invoice}"/>
             <Setter Property="Foreground" Value="{DynamicResource InvoiceText}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource Invoice}"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <!-- Boutons colorés : texte sombre sur fonds clairs (vert/ambre) pour rester lisible. -->
         <Style x:Key="SuccessButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Background" Value="{DynamicResource Success}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Success}"/>
             <Setter Property="Foreground" Value="{DynamicResource Bg}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource Success}"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <Style x:Key="WarnButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Background" Value="{DynamicResource Warn}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Warn}"/>
             <Setter Property="Foreground" Value="{DynamicResource Bg}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource Warn}"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <Style x:Key="DangerButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Background" Value="{DynamicResource Danger}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Danger}"/>
             <Setter Property="Foreground" Value="{DynamicResource Bg}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource Danger}"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <!-- ComboBox entièrement redessiné pour rester lisible dans les deux thèmes -->
@@ -220,12 +266,17 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="TextBox">
                         <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6">
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7">
                             <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"/>
                         </Border>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <!-- DatePicker thémé pour correspondre aux autres champs -->

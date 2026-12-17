@@ -7,7 +7,7 @@
         WindowStartupLocation="CenterOwner"
         FontFamily="Segoe UI">
     <!-- Carte arrondie avec ombre : la fenêtre elle-même est transparente. -->
-    <Border Margin="16" CornerRadius="12" Background="{DynamicResource Surface}"
+    <Border Margin="16" CornerRadius="16" Background="{DynamicResource Surface}"
             BorderBrush="{DynamicResource Border}" BorderThickness="1">
         <Border.Effect>
             <DropShadowEffect BlurRadius="24" ShadowDepth="6" Opacity="0.35" Color="Black"/>
@@ -18,13 +18,25 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <Grid Margin="22,22,22,18" MouseLeftButtonDown="Drag">
+            <!-- Couleur du type de message (alerte, erreur, info) : bandeau en haut + dégradé teinté -->
+            <Border x:Name="HeadTint" CornerRadius="15,15,0,0" Opacity="0.12">
+                <Border.OpacityMask>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="Black" Offset="0"/>
+                        <GradientStop Color="Transparent" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.OpacityMask>
+            </Border>
+            <Border x:Name="TopBand" Height="4" VerticalAlignment="Top" CornerRadius="15,15,0,0"/>
+
+            <Grid Margin="22,24,22,18" MouseLeftButtonDown="Drag">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
                 <Grid Width="42" Height="42" VerticalAlignment="Top" Margin="0,0,16,0">
-                    <Ellipse x:Name="IconBg" Opacity="0.16"/>
+                    <Ellipse x:Name="IconBg" Opacity="0.2"/>
+                    <Ellipse x:Name="IconRing" StrokeThickness="1.5" Opacity="0.55"/>
                     <TextBlock x:Name="IconGlyph" FontFamily="Segoe MDL2 Assets" FontSize="20"
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Grid>
@@ -36,7 +48,7 @@
                 </StackPanel>
             </Grid>
 
-            <Border Grid.Row="1" Background="{DynamicResource Surface2}" CornerRadius="0,0,12,12"
+            <Border Grid.Row="1" Background="{DynamicResource Surface2}" CornerRadius="0,0,15,15"
                     BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0" Padding="16,12">
                 <StackPanel x:Name="Buttons" Orientation="Horizontal" HorizontalAlignment="Right"/>
             </Border>

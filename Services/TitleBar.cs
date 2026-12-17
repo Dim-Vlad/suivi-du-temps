@@ -33,7 +33,7 @@ public static class TitleBar
     /// rappelée après un changement de thème.
     /// </summary>
     public static void Apply(Window window) =>
-        Apply(window, GetColor("Bg", Color.FromRgb(0x0F, 0x17, 0x2A)), GetColor("Text", Color.FromRgb(0xE2, 0xE8, 0xF0)));
+        Apply(window, GetColor("Bg", Color.FromRgb(0x13, 0x14, 0x1F)), GetColor("Text", Color.FromRgb(0xE8, 0xEA, 0xF2)));
 
     /// <summary>Colore la barre de titre avec des couleurs données (ex. : le bandeau d'une page web).</summary>
     public static void Apply(Window window, Color bg, Color fg)

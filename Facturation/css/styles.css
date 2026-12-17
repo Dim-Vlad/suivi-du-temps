@@ -441,3 +441,43 @@ table.fac-lignes .detail.l-remise{color:var(--p-accent); font-weight:600}
 .taux-table{margin-top:4px; border:1px solid var(--line); border-radius:8px; overflow:hidden}
 .taux-table td,.taux-table th{padding:6px 10px}
 .btn-icon{padding:3px 8px; min-width:0}
+
+/* Champ de tableau qui revient à la ligne (ex. Détail des prestations) */
+.table textarea.cell-wrap{min-height:0; resize:none; line-height:1.4; display:block}
+/* Charge terminée ou pas encore commencée : ligne estompée */
+.table tr.row-off td{opacity:.55}
+/* Colonne de texte principale d'un tableau : jamais écrasée quand la fenêtre est étroite */
+.table textarea.cell-wrap.wide{min-width:170px}
+/* Listes des tableaux Achats / Charges : au moins la largeur de leur plus longue option */
+.table.fit select{width:auto; min-width:100%}
+
+/* Achats / Charges : ligne de total mise en avant, couleur de la section */
+.panel-charges{--hc:var(--c-coral)}
+.table.fit tfoot tr.su-total td,
+.table tr.su-total td{
+  padding-top:14px; padding-bottom:14px; border-bottom:0;
+  border-top:2px solid color-mix(in srgb, var(--hc, var(--accent)) 45%, var(--line));
+  background:color-mix(in srgb, var(--hc, var(--accent)) 9%, var(--panel));
+  font-weight:800; color:var(--ink);
+}
+.table.fit tfoot tr.su-total td:first-child,
+.table tr.su-total td:first-child{
+  font-size:12px; letter-spacing:.06em; text-transform:uppercase;
+  color:color-mix(in srgb, var(--hc, var(--accent)) 60%, var(--ink));
+}
+.table.fit tfoot tr.su-total td.num,
+.table tr.su-total td.num{font-size:17px; color:color-mix(in srgb, var(--hc, var(--accent)) 75%, var(--ink))}
+/* Suivi financier : beaucoup de colonnes, montants un peu moins grands */
+.su-table tr.su-total td.num{font-size:15px}
+
+/* Séparation entre deux sections d'une même page */
+.section-sep{
+  height:2px; margin:36px 0 28px; border:0; border-radius:2px;
+  background:linear-gradient(90deg, transparent, color-mix(in srgb, var(--muted) 55%, var(--line)) 10%, color-mix(in srgb, var(--muted) 55%, var(--line)) 90%, transparent);
+}
+
+/* Prestations, achats, charges : la ligne en cours de saisie est mise en couleur */
+:is(#pBody,#aBody,#cBody) tr td{transition:background-color .12s}
+:is(#pBody,#aBody,#cBody) tr:focus-within td{background:color-mix(in srgb, var(--hc, var(--accent)) 16%, var(--panel))}
+:is(#pBody,#aBody,#cBody) tr:focus-within td:first-child{box-shadow:inset 3px 0 0 var(--hc, var(--accent))}
+#cBody tr.row-off:focus-within td{opacity:1}

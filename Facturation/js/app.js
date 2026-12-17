@@ -254,6 +254,7 @@
       docs: [],
       sheetQueue: [],
       achats: [],         // registre des achats : { id, date, fournisseur, desc, nature, piece, mode, montant, tva }
+      charges: [],        // charges de fonctionnement : { id, libelle, fournisseur, cat, freq, montant, debut, fin }
       suivi: {},          // par année : { vl, reserve, report, vire: [12 montants] }
       lastBackup: null
     };
@@ -267,6 +268,7 @@
     d.sheetQueue = d.sheetQueue || [];
     d.suivi = d.suivi || {};
     d.achats = d.achats || [];
+    d.charges = d.charges || [];
     // Brouillons créés avant la v1.2 : le nombre de sessions et les heures réelles sortent
     // du détail imprimé et passent dans les données internes de la ligne (rapport d'heures).
     d.docs.forEach((doc) => {
@@ -300,6 +302,11 @@
     return { json: JSON.stringify(store), sessions };
   }
   let saveTimer = null;
+  /* Bouton « Enregistrer » : valide le champ en cours puis enregistre tout de suite (l'enregistrement reste aussi automatique). */
+  function saveNow(msg) {
+    if (document.activeElement && app.contains(document.activeElement)) document.activeElement.blur();
+    save(true); toast(msg || "✓ Enregistré");
+  }
   function save(now) {
     clearTimeout(saveTimer);
     const write = () => {
@@ -562,7 +569,7 @@
         <table class="table">
           <thead><tr><th>Mois</th><th class="r">Facturé</th><th class="r">Encaissé</th></tr></thead>
           <tbody>${byMonth.map((m, i) => `<tr><td>${MONTHS[i]}</td><td class="r num">${m.f ? euro(m.f) : "—"}</td><td class="r num">${m.e ? euro(m.e) : "—"}</td></tr>`).join("")}
-          <tr><td><b>Total</b></td><td class="r num"><b>${euro(facture)}</b></td><td class="r num"><b>${euro(encaisse)}</b></td></tr></tbody>
+          <tr class="su-total"><td>Total ${y}</td><td class="r num">${euro(facture)}</td><td class="r num">${euro(encaisse)}</td></tr></tbody>
         </table>
       </div>`;
     $("#dashYear").addEventListener("change", (ev) => { dashYear = +ev.target.value; renderDashboard(); });
@@ -688,6 +695,24 @@
           <label class="inline">Réserve déjà mise de côté <input class="cell" type="number" id="suResReport" step="0.01" value="${suiviOf(y).resReport == null ? "" : esc(suiviOf(y).resReport)}" placeholder="0"> €</label>` : ""}
         </div>
       </div>
+      <details class="panel fold" id="suTaux" style="margin-bottom:18px" ${suiviTauxOpen || D.missing.length ? "open" : ""}><summary class="panel-head">Catégories et taux<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
+        <div class="hint">Chaque ligne de facture porte une <b>catégorie</b> et un <b>type</b>, choisis dans l'éditeur. Les modifications sont enregistrées tout de suite.</div>
+        <div class="row2">
+          <div><label for="suCat">Catégorie par défaut</label><select id="suCat">${listOptions(sheetCats(), lineCat())}</select></div>
+          <div><label for="suTyp">Type par défaut</label><select id="suTyp">${listOptions(sheetTypes(), lineTyp())}</select></div>
+        </div>
+        <div class="row2">
+          <div><label for="suCats">Catégories</label><textarea id="suCats" placeholder="${esc(SHEET_CATS.join("\n"))}">${esc(store.emetteur.sheetCats || "")}</textarea><div class="hint">Une par ligne.</div></div>
+          <div><label for="suTyps">Types de prestation</label><textarea id="suTyps" placeholder="${esc(SHEET_TYPES.join("\n"))}">${esc(store.emetteur.sheetTypes || "")}</textarea></div>
+        </div>
+        <div><label>Taux par catégorie (% de l'encaissé)</label>
+          <table class="table taux-table"><thead><tr><th>Catégorie</th><th class="r">URSSAF</th><th class="r">Impôt (VL)</th></tr></thead><tbody>${sheetCats().map((c) => {
+            const t = (store.emetteur.taux || {})[c] || {}, v = (x) => (x === undefined || x === null || x === "" ? "" : x);
+            return `<tr><td>${esc(c)}</td><td class="r"><input class="cell" type="number" step="any" min="0" data-taux="${esc(c)}" data-tk="u" value="${v(t.u)}" placeholder="0"></td><td class="r"><input class="cell" type="number" step="any" min="0" data-taux="${esc(c)}" data-tk="vl" value="${v(t.vl)}" placeholder="0"></td></tr>`;
+          }).join("")}</tbody></table>
+          <div class="hint">URSSAF : cotisations sociales + formation professionnelle. Impôt (VL) : versement libératoire, compté seulement les années où la case est cochée. Pendant l'ACRE, saisissez les taux réduits. Vérifiez les taux en vigueur sur urssaf.fr.</div>
+        </div>
+      </div></details>
       <div class="panel">
         <div class="panel-head">Bilan mensuel ${y}</div>
         <div class="table-scroll"><table class="table su-table">
@@ -703,7 +728,7 @@
             <tr class="su-total"><td>Total ${y}</td><td class="r num">${euro(D.tot.ca)}</td>${hasTva ? `<td class="r num">${euro(D.tot.tva)}</td>` : ""}<td class="r num">${euro(D.tot.u)}</td><td class="r num">${euro(D.tot.vl)}</td><td class="r num">${euro(D.tot.res)}</td><td class="r num">${euro(D.tot.dispo)}</td><td class="r num">${euro(D.tot.vire)}</td><td class="r num">${euro(D.reste)}</td><td></td></tr>
           </tbody>
         </table></div>
-        <div class="panel-body"><div class="hint">Viré au perso depuis le début : <b>${euro(round2(vireAvant + D.tot.vire))}</b>. Les montants viennent des factures marquées payées (à leur date de paiement) et des avoirs remboursés${hasTva ? ", hors TVA : la TVA collectée est à reverser et n'entre ni dans les cotisations ni dans le disponible" : ""} ; les taux se règlent dans « Catégories et taux » en bas de page.</div></div>
+        <div class="panel-body"><div class="hint">Viré au perso depuis le début : <b>${euro(round2(vireAvant + D.tot.vire))}</b>. Les montants viennent des factures marquées payées (à leur date de paiement) et des avoirs remboursés${hasTva ? ", hors TVA : la TVA collectée est à reverser et n'entre ni dans les cotisations ni dans le disponible" : ""} ; les taux se règlent dans « Catégories et taux » en haut de page.</div></div>
       </div>
       <div class="panel" style="margin-top:18px">
         <div class="panel-head">Réserve ${y}</div>
@@ -729,25 +754,7 @@
           <tr class="su-total"><td>Total ${y}</td>${D.cats.map((c) => `<td class="r num">${euro(round2(D.months.reduce((a, m) => a + (m.cats[c] || 0), 0)))}</td>`).join("")}<td class="r num">${euro(D.tot.ca)}</td></tr></tbody>
         </table></div>
         <div class="panel-body"><div class="hint">Chiffre d'affaires encaissé par catégorie, à reporter sur votre déclaration mensuelle ou trimestrielle (autoentrepreneur.urssaf.fr).</div></div>` : `<div class="empty">Aucun encaissement en ${y}.</div>`}
-      </div>
-      <details class="panel fold" id="suTaux" style="margin-top:18px" ${suiviTauxOpen || D.missing.length ? "open" : ""}><summary class="panel-head">Catégories et taux<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
-        <div class="hint">Chaque ligne de facture porte une <b>catégorie</b> et un <b>type</b>, choisis dans l'éditeur. Les modifications sont enregistrées tout de suite.</div>
-        <div class="row2">
-          <div><label for="suCat">Catégorie par défaut</label><select id="suCat">${listOptions(sheetCats(), lineCat())}</select></div>
-          <div><label for="suTyp">Type par défaut</label><select id="suTyp">${listOptions(sheetTypes(), lineTyp())}</select></div>
-        </div>
-        <div class="row2">
-          <div><label for="suCats">Catégories</label><textarea id="suCats" placeholder="${esc(SHEET_CATS.join("\n"))}">${esc(store.emetteur.sheetCats || "")}</textarea><div class="hint">Une par ligne.</div></div>
-          <div><label for="suTyps">Types de prestation</label><textarea id="suTyps" placeholder="${esc(SHEET_TYPES.join("\n"))}">${esc(store.emetteur.sheetTypes || "")}</textarea></div>
-        </div>
-        <div><label>Taux par catégorie (% de l'encaissé)</label>
-          <table class="table taux-table"><thead><tr><th>Catégorie</th><th class="r">URSSAF</th><th class="r">Impôt (VL)</th></tr></thead><tbody>${sheetCats().map((c) => {
-            const t = (store.emetteur.taux || {})[c] || {}, v = (x) => (x === undefined || x === null || x === "" ? "" : x);
-            return `<tr><td>${esc(c)}</td><td class="r"><input class="cell" type="number" step="any" min="0" data-taux="${esc(c)}" data-tk="u" value="${v(t.u)}" placeholder="0"></td><td class="r"><input class="cell" type="number" step="any" min="0" data-taux="${esc(c)}" data-tk="vl" value="${v(t.vl)}" placeholder="0"></td></tr>`;
-          }).join("")}</tbody></table>
-          <div class="hint">URSSAF : cotisations sociales + formation professionnelle. Impôt (VL) : versement libératoire, compté seulement les années où la case est cochée. Pendant l'ACRE, saisissez les taux réduits. Vérifiez les taux en vigueur sur urssaf.fr.</div>
-        </div>
-      </div></details>`;
+      </div>`;
 
     $("#suYear").addEventListener("change", (ev) => { suiviYear = +ev.target.value; renderSuivi(); });
     $("#suNext").addEventListener("click", () => {
@@ -932,7 +939,12 @@
   }
 
   /* =================== Éditeur de document =================== */
-  function renderEditor(doc) {
+  // Position de défilement de l'éditeur, gardée quand on le redessine (ajout, suppression, import de lignes…)
+  let edShown = null;
+  function renderEditor(doc, opts = {}) {
+    const prevSide = app.querySelector(".sidebar");
+    const keep = edShown === doc.id && app.querySelector("#lines") ? { win: window.scrollY, side: prevSide ? prevSide.scrollTop : 0 } : null;
+    edShown = doc.id;
     const locked = doc.statut !== "brouillon";
     const t = TYPES[doc.type];
     if (!locked) applyAutoNature(doc); // lignes ajoutées, supprimées ou importées depuis le dernier rendu
@@ -982,6 +994,15 @@
           ${(isF || isA) && !locked ? `<div class="notice">Brouillon : ${isA ? "l'avoir" : "la facture"} n'a pas encore de numéro. Cliquez sur « Émettre ${isA ? "l'avoir" : "la facture"} » pour ${isA ? "pouvoir ensuite enregistrer le remboursement" : "pouvoir ensuite la marquer comme payée"}.</div>` : ""}
           <fieldset id="docForm" ${locked ? "disabled" : ""}>
             <div class="panel">
+              <div class="panel-head">Client <span class="spacer"></span>${!locked ? `<button class="btn btn-sm" type="button" data-act="newClient">＋ Nouveau</button>` : ""}</div>
+              <div class="panel-body">
+                ${locked ? `<div><b>${esc((clientOf(doc) || {}).nom || "—")}</b></div>` : `
+                <select id="d_client" data-f="clientId"><option value="">— Choisir un client —</option>${clientOpts}</select>
+                ${doc.clientId ? `<div class="hint">${esc(clientSummary(getClient(doc.clientId)))} · <a href="#/clients/${doc.clientId}">modifier la fiche</a></div>` : ""}`}
+              </div>
+            </div>
+
+            <div class="panel">
               <div class="panel-head">${t.label}</div>
               <div class="panel-body">
                 <div class="row2">
@@ -1001,15 +1022,6 @@
             </div>
 
             <div class="panel">
-              <div class="panel-head">Client <span class="spacer"></span>${!locked ? `<button class="btn btn-sm" type="button" data-act="newClient">＋ Nouveau</button>` : ""}</div>
-              <div class="panel-body">
-                ${locked ? `<div><b>${esc((clientOf(doc) || {}).nom || "—")}</b></div>` : `
-                <select id="d_client" data-f="clientId"><option value="">— Choisir un client —</option>${clientOpts}</select>
-                ${doc.clientId ? `<div class="hint">${esc(clientSummary(getClient(doc.clientId)))} · <a href="#/clients/${doc.clientId}">modifier la fiche</a></div>` : ""}`}
-              </div>
-            </div>
-
-            <div class="panel">
               <div class="panel-head">Lignes</div>
               <div class="panel-body">
                 <div id="lines">${doc.lignes.map((l, i) => lineHTML(l, i)).join("")}</div>
@@ -1023,7 +1035,7 @@
             </div>
 
             <div class="panel">
-              <div class="panel-head">Remise</div>
+              <div class="panel-head">Remise globale</div>
               <div class="panel-body">
                 <div class="row2">
                   <div><label for="d_remise">Montant de la remise</label><input id="d_remise" type="number" step="1" min="0" data-f="remiseVal" value="${esc(doc.remiseVal || "")}" placeholder="0"></div>
@@ -1067,7 +1079,7 @@
       form.addEventListener("change", (ev) => {
         if (ev.target.id === "d_presta") {
           const p = store.prestations.find((x) => x.id === ev.target.value);
-          if (p) { doc.lignes.push({ id: uid(), desc: p.libelle, detail: p.detail || "", qte: 1, unite: p.unite || "", pu: num(p.pu), cat: lineCat(p), typ: lineTyp(p) }); save(true); renderEditor(doc); }
+          if (p) { doc.lignes.push({ id: uid(), desc: p.libelle, detail: p.detail || "", qte: 1, unite: p.unite || "", pu: num(p.pu), cat: lineCat(p), typ: lineTyp(p) }); save(true); renderEditor(doc, { reveal: doc.lignes.length - 1 }); }
           return;
         }
         if (ev.target.id === "d_nature") {
@@ -1087,6 +1099,19 @@
     }
     app.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", (ev) => { ev.preventDefault(); editorAction(doc, b.dataset.act, b); }));
     if (locked && (isF || isA)) bindPaymentPanel(doc);
+    if (keep) {
+      const side = app.querySelector(".sidebar");
+      if (side) side.scrollTop = keep.side;
+      window.scrollTo(0, keep.win);
+    }
+    if (opts.reveal != null) {
+      // Amène à l'écran la première ligne ajoutée, sans faire sauter le reste de la page
+      const row = $(`#lines .line[data-i="${opts.reveal}"]`);
+      if (row) {
+        row.scrollIntoView({ block: "nearest" });
+        if (opts.focus) { const f = row.querySelector(".l-desc"); if (f) f.focus({ preventScroll: true }); }
+      }
+    }
     if (pendingImport === doc.id) { pendingImport = null; openImportModal(doc); autoDraft = doc.id; }
   }
 
@@ -1140,7 +1165,7 @@
     switch (act) {
       case "addLine":
         readForm(doc); doc.lignes.push({ id: uid(), desc: "", detail: "", qte: 1, unite: doc.type === "devis" ? "forfait" : "h", pu: 0 });
-        save(true); renderEditor(doc); break;
+        save(true); renderEditor(doc, { reveal: doc.lignes.length - 1, focus: true }); break;
       case "removeLine":
         readForm(doc); doc.lignes.splice(+btn.dataset.i, 1); save(true); renderEditor(doc); break;
       case "newClient":
@@ -1717,19 +1742,21 @@ ${lines}
   /* =================== Prestations (catalogue) =================== */
   function renderPrestations() {
     app.innerHTML = `
-      <div class="page-head"><h2>Prestations</h2><div class="spacer"></div><button class="btn btn-primary" id="pAdd">＋ Prestation</button></div>
+      <div class="page-head"><h2>Prestations</h2><div class="spacer"></div><button class="btn" id="pSave" title="Les modifications sont aussi enregistrées automatiquement">💾 Enregistrer</button><button class="btn btn-primary" id="pAdd">＋ Prestation</button></div>
       <div class="hint" style="margin:-8px 0 14px">Catalogue réutilisable dans les factures et devis (menu « Ajouter une prestation du catalogue »).</div>
       <div class="panel"><table class="table">
         <thead><tr><th style="width:24%">Libellé</th><th>Détail</th><th style="width:140px">Unité</th><th style="width:120px" class="r">Prix unit. HT</th><th style="width:210px">Catégorie</th><th style="width:160px">Type</th><th style="width:50px"></th></tr></thead>
         <tbody id="pBody">${store.prestations.map((p) => `<tr data-p="${p.id}">
-          <td><input data-k="libelle" value="${esc(p.libelle)}"></td>
-          <td><input data-k="detail" value="${esc(p.detail)}"></td>
+          <td><textarea data-k="libelle" rows="1" class="cell-wrap">${esc(p.libelle)}</textarea></td>
+          <td><textarea data-k="detail" rows="1" class="cell-wrap">${esc(p.detail)}</textarea></td>
           <td><select data-k="unite">${unitOptions(p.unite)}</select></td>
           <td><input data-k="pu" class="num" type="number" step="1" value="${esc(p.pu)}"></td>
           <td><select data-k="cat">${listOptions(sheetCats(), lineCat(p))}</select></td>
           <td><select data-k="typ">${listOptions(sheetTypes(), lineTyp(p))}</select></td>
           <td><button class="icon-btn" data-del="${p.id}" title="Supprimer">×</button></td></tr>`).join("") || `<tr><td colspan="7" class="empty">Catalogue vide.</td></tr>`}</tbody>
       </table></div>`;
+    growAll($("#pBody"));
+    $("#pSave").addEventListener("click", () => saveNow("✓ Prestations enregistrées"));
     $("#pAdd").addEventListener("click", () => { store.prestations.push({ id: uid(), libelle: "Nouvelle prestation", detail: "", unite: "forfait", pu: 0 }); save(true); renderPrestations(); });
     $("#pBody").addEventListener("input", (ev) => {
       const tr = ev.target.closest("[data-p]"); const p = store.prestations.find((x) => x.id === tr.dataset.p);
@@ -1744,6 +1771,31 @@ ${lines}
   const ACHAT_NATURES = ["Marchandise revendue", "Matériel et outillage", "Fournitures", "Logiciel et abonnement", "Autre"];
   const ACHAT_MODES = ["Carte bancaire", "Virement", "Chèque", "Espèces", "PayPal", "Prélèvement", "Autre"];
   let achatYear = new Date().getFullYear();
+
+  /* Charges de fonctionnement : ce qui est payé régulièrement pour faire tourner l'entreprise
+     (abonnements, internet, électricité…). Le coût d'une année compte les échéances qui tombent
+     entre le début et la fin de la charge (sans début : toute l'année). */
+  const CHARGE_CATS = ["Logiciel et abonnement", "Internet et téléphone", "Énergie", "Assurance", "Banque", "Loyer et local", "Déplacement", "Autre"];
+  const CHARGE_FREQS = { "Mensuelle": 1, "Trimestrielle": 3, "Annuelle": 12 };
+  const chargeMonthly = (c) => num(c.montant) / (CHARGE_FREQS[c.freq] || 1);
+  const chargeActive = (c, iso) => (!c.debut || c.debut <= iso) && (!c.fin || c.fin >= iso);
+  function chargeCostYear(c, y) {
+    const step = CHARGE_FREQS[c.freq] || 1;
+    let n = 0;
+    if (!c.debut) {
+      for (let m = 0; m < 12; m += step) if (chargeActive(c, y + "-" + String(m + 1).padStart(2, "0") + "-01")) n++;
+    } else {
+      const d0 = new Date(c.debut + "T00:00:00");
+      for (let k = 0; k < 2400; k += step) {
+        const d = new Date(d0.getFullYear(), d0.getMonth() + k, Math.min(d0.getDate(), 28));
+        if (d.getFullYear() > y) break;
+        const iso = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+        if (c.fin && iso > c.fin) break;
+        if (d.getFullYear() === y) n++;
+      }
+    }
+    return round2(n * num(c.montant));
+  }
   const achatYears = () => {
     const ys = new Set([new Date().getFullYear()]);
     store.achats.forEach((a) => { const y = +String(a.date || "").slice(0, 4); if (y) ys.add(y); });
@@ -1773,20 +1825,22 @@ ${lines}
         <div class="kpi"><div class="k-lbl">Marchandises revendues</div><div class="k-val">${euro(totM)}</div><div class="k-sub">matériel acheté pour la vente</div></div>
         <div class="kpi"><div class="k-lbl">Pièces justificatives</div><div class="k-val">${list.length - sansPiece} / ${list.length}</div><div class="k-sub">${sansPiece ? sansPiece + " achat" + (sansPiece > 1 ? "s" : "") + " sans n° de facture fournisseur" : "toutes renseignées"}</div></div>
       </div>
-      <div class="panel"><table class="table">
-        <thead><tr><th style="width:140px">Date</th><th style="width:16%">Fournisseur</th><th>Désignation</th><th style="width:170px">Nature</th><th style="width:130px">N° de facture</th><th style="width:140px">Règlement</th><th style="width:110px" class="r">Montant TTC</th>${showTva ? `<th style="width:100px" class="r">dont TVA</th>` : ""}<th style="width:44px"></th></tr></thead>
+      <div class="panel"><table class="table fit">
+        <thead><tr><th style="width:140px">Date</th><th style="width:16%">Fournisseur</th><th>Désignation</th><th style="width:230px">Nature</th><th style="width:130px">N° de facture</th><th style="width:170px">Règlement</th><th style="width:110px" class="r">Montant TTC</th>${showTva ? `<th style="width:100px" class="r">dont TVA</th>` : ""}<th style="width:44px"></th></tr></thead>
         <tbody id="aBody">${list.map((a) => `<tr data-a="${a.id}">
           <td><input data-k="date" type="date" value="${esc(a.date)}"></td>
-          <td><input data-k="fournisseur" value="${esc(a.fournisseur)}" placeholder="Fournisseur"></td>
-          <td><input data-k="desc" value="${esc(a.desc)}" placeholder="Ce qui a été acheté"></td>
+          <td><textarea data-k="fournisseur" rows="1" class="cell-wrap" placeholder="Fournisseur">${esc(a.fournisseur)}</textarea></td>
+          <td><textarea data-k="desc" rows="1" class="cell-wrap wide" placeholder="Ce qui a été acheté">${esc(a.desc)}</textarea></td>
           <td><select data-k="nature">${opts(ACHAT_NATURES, a.nature)}</select></td>
           <td><input data-k="piece" value="${esc(a.piece)}" placeholder="—"></td>
           <td><select data-k="mode">${opts(ACHAT_MODES, a.mode)}</select></td>
           <td><input data-k="montant" class="num" type="number" step="0.01" min="0" value="${esc(a.montant)}"></td>
           ${showTva ? `<td><input data-k="tva" class="num" type="number" step="0.01" min="0" value="${a.tva == null ? "" : esc(a.tva)}" placeholder="0"></td>` : ""}
           <td><button class="icon-btn" data-adel="${a.id}" title="Supprimer">×</button></td></tr>`).join("") || `<tr><td colspan="${showTva ? 9 : 8}" class="empty">Aucun achat en ${y}.</td></tr>`}</tbody>
-        ${list.length ? `<tfoot><tr class="su-total"><td colspan="6">Total ${y}</td><td class="r num">${euro(tot)}</td>${showTva ? `<td class="r num">${euro(totT)}</td>` : ""}<td></td></tr></tfoot>` : ""}
-      </table></div>`;
+        ${list.length ? `<tfoot><tr class="su-total"><td colspan="6">Total des achats ${y}</td><td class="r num">${euro(tot)}</td>${showTva ? `<td class="r num">${euro(totT)}</td>` : ""}<td></td></tr></tfoot>` : ""}
+      </table></div>
+      ${chargesHtml(y)}`;
+    bindCharges(y);
     $("#aYear").addEventListener("change", (ev) => { achatYear = +ev.target.value; renderAchats(); });
     $("#aAdd").addEventListener("click", () => {
       const date = y === new Date().getFullYear() ? todayISO() : y + "-01-01";
@@ -1797,6 +1851,7 @@ ${lines}
     });
     $("#aExport").addEventListener("click", () => exportAchats(y));
     const body = $("#aBody");
+    growAll(body);
     const edit = (ev, done) => {
       const tr = ev.target.closest("[data-a]"); if (!tr) return;
       const a = store.achats.find((x) => x.id === tr.dataset.a), k = ev.target.dataset.k; if (!a || !k) return;
@@ -1823,6 +1878,88 @@ ${lines}
       ask("Supprimer l'achat ?", what + " (" + euro(num(a.montant)) + ") sera retiré du registre.", { ok: "Supprimer", cancel: "Annuler" })
         .then((ok) => { if (!ok) return; store.achats = store.achats.filter((x) => x.id !== a.id); save(true); renderAchats(); });
     }));
+  }
+  function chargesHtml(y) {
+    const today = todayISO();
+    const list = store.charges.slice().sort((a, b) => (CHARGE_CATS.indexOf(a.cat) - CHARGE_CATS.indexOf(b.cat)) || String(a.libelle).localeCompare(String(b.libelle)));
+    const enCours = store.charges.filter((c) => chargeActive(c, today));
+    const parMois = round2(enCours.reduce((t, c) => t + chargeMonthly(c), 0));
+    const totY = round2(store.charges.reduce((t, c) => t + chargeCostYear(c, y), 0));
+    const opts = (arr, v) => arr.concat(v && !arr.includes(v) ? [v] : []).map((o) => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("");
+    return `
+      <div class="section-sep" role="separator"></div>
+      <div class="page-head">
+        <h2>Charges</h2>
+        <div class="spacer"></div>
+        <button class="btn" id="cExport" type="button">⬇ Exporter les charges ${y} (Excel / CSV)</button>
+        <button class="btn btn-primary" id="cAdd" type="button">＋ Charge</button>
+      </div>
+      <div class="hint" style="margin:-8px 0 14px">Ce que vous payez pour faire tourner l'entreprise : abonnements (Claude, logiciels…), internet, électricité, assurance, banque… Le coût de l'année compte les échéances entre la date de début et la date de fin (laissez la fin vide tant que la charge continue).</div>
+      <div class="kpis">
+        <div class="kpi"><div class="k-lbl">Charges par mois</div><div class="k-val">${euro(parMois)}</div><div class="k-sub">charges en cours, ramenées au mois</div></div>
+        <div class="kpi"><div class="k-lbl">Coût sur ${y}</div><div class="k-val">${euro(totY)}</div><div class="k-sub">échéances de l'année</div></div>
+        <div class="kpi"><div class="k-lbl">Charges en cours</div><div class="k-val">${enCours.length}</div><div class="k-sub">${store.charges.length - enCours.length ? (store.charges.length - enCours.length) + " terminée" + (store.charges.length - enCours.length > 1 ? "s" : "") + " ou à venir" : "sur " + store.charges.length + " enregistrée" + (store.charges.length > 1 ? "s" : "")}</div></div>
+      </div>
+      <div class="panel panel-charges"><table class="table fit">
+        <thead><tr><th>Libellé</th><th style="width:13%">Fournisseur</th><th style="width:200px">Catégorie</th><th style="width:140px">Fréquence</th><th style="width:100px" class="r">Montant TTC</th><th style="width:130px">Début</th><th style="width:130px">Fin</th><th style="width:100px" class="r">Coût ${y}</th><th style="width:44px"></th></tr></thead>
+        <tbody id="cBody">${list.map((c) => `<tr data-c="${c.id}"${chargeActive(c, today) ? "" : ' class="row-off" title="Charge terminée ou pas encore commencée"'}>
+          <td><textarea data-k="libelle" rows="1" class="cell-wrap wide" placeholder="Ex. Abonnement Claude">${esc(c.libelle)}</textarea></td>
+          <td><textarea data-k="fournisseur" rows="1" class="cell-wrap" placeholder="Fournisseur">${esc(c.fournisseur)}</textarea></td>
+          <td><select data-k="cat">${opts(CHARGE_CATS, c.cat)}</select></td>
+          <td><select data-k="freq">${opts(Object.keys(CHARGE_FREQS), c.freq)}</select></td>
+          <td><input data-k="montant" class="num" type="number" step="0.01" min="0" value="${esc(c.montant)}"></td>
+          <td><input data-k="debut" type="date" value="${esc(c.debut || "")}"></td>
+          <td><input data-k="fin" type="date" value="${esc(c.fin || "")}"></td>
+          <td class="r num">${euro(chargeCostYear(c, y))}</td>
+          <td><button class="icon-btn" data-cdel="${c.id}" title="Supprimer">×</button></td></tr>`).join("") || `<tr><td colspan="9" class="empty">Aucune charge enregistrée.</td></tr>`}</tbody>
+        ${list.length ? `<tfoot><tr class="su-total"><td colspan="7">Total des charges ${y}</td><td class="r num">${euro(totY)}</td><td></td></tr></tfoot>` : ""}
+      </table></div>`;
+  }
+  function bindCharges(y) {
+    $("#cAdd").addEventListener("click", () => {
+      const c = { id: uid(), libelle: "", fournisseur: "", cat: CHARGE_CATS[0], freq: "Mensuelle", montant: 0, debut: todayISO(), fin: "" };
+      store.charges.push(c); save(true); renderAchats();
+      const el = $(`[data-c="${c.id}"] [data-k="libelle"]`); if (el) el.focus();
+    });
+    $("#cExport").addEventListener("click", () => exportCharges(y));
+    const body = $("#cBody");
+    growAll(body);
+    const edit = (ev, done) => {
+      const tr = ev.target.closest("[data-c]"); if (!tr) return;
+      const c = store.charges.find((x) => x.id === tr.dataset.c), k = ev.target.dataset.k; if (!c || !k) return;
+      c[k] = k === "montant" ? round2(num(ev.target.value)) : ev.target.value;
+      save();
+      if (!done || !["cat", "freq", "montant", "debut", "fin"].includes(k)) return;
+      // Ré-affiche pour les totaux, puis rend le focus au champ choisi.
+      setTimeout(() => {
+        const act = document.activeElement, row = act && act.closest ? act.closest("[data-c]") : null;
+        const sel = row && act.dataset.k ? "[data-c=\"" + row.dataset.c + "\"] [data-k=\"" + act.dataset.k + "\"]" : null;
+        const top = window.scrollY;
+        renderAchats(); window.scrollTo(0, top);
+        const el = sel && $(sel); if (el) el.focus();
+      }, 0);
+    };
+    body.addEventListener("input", (ev) => edit(ev, false));
+    body.addEventListener("change", (ev) => edit(ev, true));
+    $$("[data-cdel]").forEach((b) => b.addEventListener("click", () => {
+      const c = store.charges.find((x) => x.id === b.dataset.cdel);
+      const what = [c.libelle, c.fournisseur].filter(Boolean).join(" — ") || "Cette charge";
+      ask("Supprimer la charge ?", what + " (" + euro(num(c.montant)) + ", " + String(c.freq || "").toLowerCase() + ") sera retirée de la liste.", { ok: "Supprimer", cancel: "Annuler" })
+        .then((ok) => { if (!ok) return; const top = window.scrollY; store.charges = store.charges.filter((x) => x.id !== c.id); save(true); renderAchats(); window.scrollTo(0, top); });
+    }));
+  }
+  function exportCharges(y) {
+    const list = store.charges.filter((c) => chargeCostYear(c, y) > 0 || chargeActive(c, todayISO()));
+    if (!list.length) { notify("Aucune charge à exporter pour " + y + "."); return; }
+    const nb = (n) => String(round2(n || 0)).replace(".", ",");
+    const cell = (v) => { v = String(v == null ? "" : v); return /[;"\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    const e = store.emetteur;
+    const rows = [["Charges " + y], [[e.nom, e.siret ? "SIRET " + e.siret : ""].filter(Boolean).join(" — ")], [],
+      ["Libellé", "Fournisseur", "Catégorie", "Fréquence", "Montant TTC", "Début", "Fin", "Coût " + y]];
+    list.forEach((c) => rows.push([c.libelle, c.fournisseur, c.cat, c.freq, nb(num(c.montant)), c.debut ? frDate(c.debut) : "", c.fin ? frDate(c.fin) : "", nb(chargeCostYear(c, y))]));
+    rows.push([], ["Total " + y, "", "", "", "", "", "", nb(list.reduce((t, c) => t + chargeCostYear(c, y), 0))]);
+    const csv = rows.map((r) => r.map(cell).join(";")).join("\r\n");
+    saveText("charges-" + y + ".csv", csv, "text/csv", "CSV pour Excel (*.csv)|*.csv").catch((err) => notify("Export impossible : " + err.message));
   }
   function exportAchats(y) {
     const list = achatsOf(y);
@@ -1924,7 +2061,7 @@ ${lines}
               <label class="btn" style="margin:0; color:var(--ink)">⬆ Restaurer un export…<input type="file" id="s_import" accept=".json,application/json" hidden></label>
             </div>
             <div class="reset-zone">
-              <div><b>Repartir à zéro</b><div class="hint">Efface les factures, devis, avoirs, achats et le suivi financier (par exemple après vos essais). Vos réglages sont gardés. Une sauvegarde est faite juste avant.</div></div>
+              <div><b>Repartir à zéro</b><div class="hint">Efface les factures, devis, avoirs, achats, charges et le suivi financier (par exemple après vos essais). Vos réglages sont gardés. Une sauvegarde est faite juste avant.</div></div>
               <button class="btn btn-danger" id="s_reset" type="button">Repartir à zéro…</button>
             </div>
           </div></details>
@@ -2023,7 +2160,7 @@ ${lines}
     const n = (k) => store.docs.filter((d) => d.type === k).length;
     const plural = (c, w) => c + " " + w + (c > 1 ? "s" : "");
     const emis = store.docs.filter((d) => d.statut !== "brouillon").length;
-    const lines = [plural(n("facture"), "facture"), n("devis") + " devis", plural(n("avoir"), "avoir"), plural(store.achats.length, "achat")];
+    const lines = [plural(n("facture"), "facture"), n("devis") + " devis", plural(n("avoir"), "avoir"), plural(store.achats.length, "achat"), plural(store.charges.length, "charge")];
     const back = openModal("Repartir à zéro", `
       <p style="margin-top:0">Seront effacés : <b>${lines.join(", ")}</b>, ainsi que le suivi financier (virements, réserve, soldes de départ).</p>
       ${emis ? `<div class="notice warn" style="margin-bottom:12px">${plural(emis, "document")} émis seront effacés. À faire seulement s'il s'agit d'essais : une fois votre activité lancée, une facture émise doit être conservée.</div>` : ""}
@@ -2049,7 +2186,7 @@ ${lines}
       } catch (err) {
         closeModal(); notify("Sauvegarde impossible : " + err.message + "\n\nRien n'a été effacé."); return;
       }
-      store.docs = []; store.achats = []; store.suivi = {}; store.sheetQueue = [];
+      store.docs = []; store.achats = []; store.charges = []; store.suivi = {}; store.sheetQueue = [];
       if (!keepClients) store.clients = [];
       if (!keepPrest) store.prestations = [];
       store.lastBackup = new Date().toISOString();
@@ -2222,6 +2359,7 @@ ${lines}
       if (!built) return;
       const p = built.project;
       doc.lignes = doc.lignes.filter((l) => l.desc.trim() || lineAmount(l) !== 0);
+      const firstNew = doc.lignes.length;
       built.lines.forEach((l) => doc.lignes.push(Object.assign({ id: uid() }, l)));
       doc.sessions = (doc.sessions || []).concat(built.sessionIds);
       if (!doc.clientId) { doc.clientId = clientFromProject(p).id; applyClientRemise(doc); }
@@ -2229,7 +2367,7 @@ ${lines}
       if (!doc.periodeDu || built.from < doc.periodeDu) doc.periodeDu = built.from;
       if (!doc.periodeAu || built.to > doc.periodeAu) doc.periodeAu = built.to;
       save(true); closeModal();
-      if (location.hash !== "#/doc/" + doc.id) go("#/doc/" + doc.id); else renderEditor(doc);
+      if (location.hash !== "#/doc/" + doc.id) go("#/doc/" + doc.id); else renderEditor(doc, { reveal: firstNew });
       toast(built.lines.length + " ligne(s) importée(s)");
     });
   }

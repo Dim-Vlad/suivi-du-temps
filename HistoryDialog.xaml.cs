@@ -45,6 +45,13 @@ public partial class HistoryDialog : Window
 
     private void Edit_Click(object sender, RoutedEventArgs e) => EditSelected();
 
+    /// <summary>Une session sélectionnée : « Modifier » passe en couleur d'accent pour montrer qu'il agit sur elle.</summary>
+    private void SessionsList_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (SessionsList.SelectedItem is null) EditBtn.ClearValue(StyleProperty);
+        else EditBtn.Style = (Style)FindResource("WarnButton");
+    }
+
     private void SessionsList_DoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e) => EditSelected();
 
     private void EditSelected()

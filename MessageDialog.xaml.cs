@@ -54,6 +54,9 @@ public partial class MessageDialog : Window
         dlg.IconGlyph.Text = glyph;
         dlg.IconGlyph.Foreground = brush;
         dlg.IconBg.Fill = brush;
+        dlg.IconRing.Stroke = brush;
+        dlg.TopBand.Background = brush;
+        dlg.HeadTint.Background = brush;
 
         bool destructive = image is MessageBoxImage.Warning or MessageBoxImage.Error;
         switch (buttons)
