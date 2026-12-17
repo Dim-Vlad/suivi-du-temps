@@ -60,6 +60,19 @@ public sealed class TrayService : IDisposable
         return Drawing.SystemIcons.Application;
     }
 
+    /// <summary>Infobulle de l'icône (Windows la limite à 63 caractères).</summary>
+    public void SetText(string text)
+    {
+        if (_icon is null) return;
+        _icon.Text = text.Length > 63 ? text[..62] + "…" : text;
+    }
+
+    /// <summary>Notification Windows partant de l'icône (si elle est affichée).</summary>
+    public void ShowBalloon(string title, string text)
+    {
+        _icon?.ShowBalloonTip(4000, title, text, Forms.ToolTipIcon.Info);
+    }
+
     public void Dispose()
     {
         if (_icon is null) return;

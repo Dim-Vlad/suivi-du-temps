@@ -361,6 +361,11 @@
   }
 
   /* Statut d'affichage : clé CSS + libellé. */
+  /* Avoirs émis sur une facture (montant négatif) et ce qu'il en reste à encaisser. */
+  function creditOf(f) {
+    return round2(store.docs.reduce((t, d) => t + (d.type === "avoir" && d.statut !== "brouillon" && d.refId === f.id ? totals(d).ttc : 0), 0));
+  }
+  const netDue = (f) => round2(totals(f).ttc + creditOf(f));
   function status(doc) {
     const today = todayISO();
     if (doc.statut === "brouillon") return { key: "draft", label: "Brouillon" };
@@ -371,6 +376,8 @@
       return { key: "sent", label: "Envoyé" };
     }
     if (doc.statut === "payee") return { key: "paid", label: doc.type === "avoir" ? "Remboursé" : "Payée" };
+    // Facture non payée entièrement annulée par ses avoirs : plus rien à encaisser, donc ni « Émise » ni « En retard ».
+    if (doc.type === "facture" && netDue(doc) <= 0) return { key: "credited", label: "Annulée (avoir)" };
     if (doc.type === "facture" && doc.echeance && doc.echeance < today) return { key: "late", label: "En retard" };
     return { key: "issued", label: "Émise" };
   }
@@ -491,7 +498,7 @@
       const T = totals(d), t = T.ht; // chiffre d'affaires : HT ; reste à encaisser : TTC
       if (d.date.slice(0, 4) === y) { facture += t; byMonth[+d.date.slice(5, 7) - 1].f += t; }
       if (d.statut === "payee" && d.paiement && d.paiement.date.slice(0, 4) === y) { encaisse += t; byMonth[+d.paiement.date.slice(5, 7) - 1].e += t; }
-      if (d.statut === "emise" && d.type === "facture") { aEncaisser += T.ttc; if (status(d).key === "late") nbRetard++; }
+      if (d.statut === "emise" && d.type === "facture") { aEncaisser += Math.max(0, netDue(d)); if (status(d).key === "late") nbRetard++; }
     });
     issued.filter((d) => d.type === "devis" && d.statut === "envoye" && status(d).key !== "late").forEach((d) => { devisAttente += totals(d).ttc; nbDevis++; });
     const years = new Set([String(new Date().getFullYear())]);
@@ -547,7 +554,7 @@
         </div>
         <div class="panel">
           <div class="panel-head">Factures en retard</div>
-          ${late.length ? `<table class="table">${late.map((d) => `<tr class="click" data-open="${d.id}"><td>${esc(d.numero)}<div class="sub">${esc((clientOf(d) || {}).nom || "—")}</div></td><td class="sub">échue le ${frDate(d.echeance)}</td><td class="r num">${euro(totals(d).ttc)}</td></tr>`).join("")}</table>` : `<div class="empty">Aucune facture en retard.</div>`}
+          ${late.length ? `<table class="table">${late.map((d) => `<tr class="click" data-open="${d.id}"><td>${esc(d.numero)}<div class="sub">${esc((clientOf(d) || {}).nom || "—")}</div></td><td class="sub">échue le ${frDate(d.echeance)}</td><td class="r num">${euro(netDue(d))}</td></tr>`).join("")}</table>` : `<div class="empty">Aucune facture en retard.</div>`}
         </div>
       </div>
       <div class="panel" style="margin-top:18px">
@@ -871,7 +878,7 @@
         <div class="filters">
           <select id="fType"><option value="">Tous les types</option><option value="facture">Factures</option><option value="devis">Devis</option><option value="avoir">Avoirs</option></select>
           <select id="fYear"><option value="">Toutes les années</option>${years.map((y) => `<option>${y}</option>`).join("")}</select>
-          <select id="fStatut"><option value="">Tous les statuts</option><option value="draft">Brouillons</option><option value="issued">Émises (à encaisser)</option><option value="late">En retard / expirés</option><option value="paid">Payées</option><option value="sent">Devis envoyés</option><option value="accepted">Devis acceptés</option></select>
+          <select id="fStatut"><option value="">Tous les statuts</option><option value="draft">Brouillons</option><option value="issued">Émises (à encaisser)</option><option value="late">En retard / expirés</option><option value="paid">Payées</option><option value="credited">Annulées par un avoir</option><option value="sent">Devis envoyés</option><option value="accepted">Devis acceptés</option></select>
           <input id="fQ" type="search" placeholder="Rechercher…">
         </div>
         <button class="btn" id="hoursReport" title="Pour vous uniquement : heures facturées, heures réelles et sessions des documents affichés">📊 Rapport d'heures (CSV)</button>
@@ -1587,6 +1594,74 @@ ${lines}
     return c;
   }
 
+  /* Historique d'un client : documents, synthèse des montants et travail suivi dans DG-Dev Gestion. */
+  function clientHistoryHTML(c) {
+    const docs = store.docs.filter((d) => d.clientId === c.id).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+    const issued = docs.filter((d) => d.statut !== "brouillon");
+    const sum = (arr) => round2(arr.reduce((t, d) => t + totals(d).ttc, 0));
+    // Même logique que le tableau de bord : les avoirs comptent en négatif partout,
+    // si bien que Facturé = Payé + Reste dû (une facture annulée par un avoir ne reste pas due).
+    const billedDocs = issued.filter((d) => d.type !== "devis");
+    const nbFact = billedDocs.filter((d) => d.type === "facture").length;
+    const nbAvoir = billedDocs.length - nbFact;
+    const billed = sum(billedDocs);
+    const paid = sum(billedDocs.filter((d) => d.statut === "payee"));
+    const due = round2(billed - paid);
+    const late = billedDocs.filter((d) => d.type === "facture" && status(d).key === "late").length;
+    const quotes = issued.filter((d) => d.type === "devis" && status(d).key === "sent");
+    const kpi = (lbl, val, sub) => `<div class="kpi"><div class="k-lbl">${lbl}</div><div class="k-val">${val}</div><div class="k-sub">${sub}</div></div>`;
+    return `<div class="panel" id="clientHistory">
+      <div class="panel-head">Historique</div>
+      <div class="panel-body">
+        <div class="kpis hist-kpis">
+          ${kpi("Facturé (TTC)", euro(billed), nbFact + " facture(s)" + (nbAvoir ? " · " + nbAvoir + " avoir(s) déduit(s)" : ""))}
+          ${kpi("Payé", euro(paid), "factures payées" + (nbAvoir ? ", avoirs remboursés déduits" : ""))}
+          ${due < 0
+            ? kpi("Avoir à rembourser", euro(-due), "le client a un crédit chez vous")
+            : kpi("Reste dû", euro(due), late ? `<span style="color:var(--danger)">${late} facture(s) en retard</span>` : due > 0 ? "aucun retard" : "tout est réglé")}
+          ${kpi("Devis en attente", euro(sum(quotes)), quotes.length + " devis envoyé(s)")}
+        </div>
+        <div class="hist-title">Documents</div>
+        ${docs.length ? `<table class="table">
+          <thead><tr><th>Numéro</th><th>Date</th><th>Objet</th><th class="r">Montant</th><th>Statut</th></tr></thead>
+          <tbody>${docs.map((d) => `<tr class="click" data-open="${d.id}">
+            <td><b>${esc(d.numero || "—")}</b><div class="sub">${TYPES[d.type].label}</div></td>
+            <td class="num">${frDate(d.date)}</td>
+            <td>${esc(d.objet || "")}</td>
+            <td class="r num">${euro(totals(d).ttc)}</td>
+            <td>${badge(d)}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">Aucun document pour ce client.</div>`}
+        <div class="hist-title">Travail suivi (DG-Dev Gestion)</div>
+        <div id="histWork"><div class="sub">${EMBEDDED || TT ? "Lecture des heures…" : "Les heures suivies apparaissent ici quand la facturation est ouverte depuis DG-Dev Gestion."}</div></div>
+      </div></div>`;
+  }
+  function fillClientWork(c, root) {
+    const el = $("#histWork", root);
+    if (!el || !TT) return;
+    const reserved = reservedSessions(null);
+    const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
+    const projs = TT.projects.filter((p) => (p.client_id ? p.client_id === c.id : same(p.client_name, c.nom)));
+    if (!projs.length) { el.innerHTML = `<div class="empty">Aucun projet du suivi du temps n'est rattaché à ce client.</div>`; return; }
+    const hours = (arr) => arr.reduce((t, x) => t + Math.max(0, x.end - x.start), 0) / 3600000;
+    const rows = projs.map((p) => {
+      const ss = TT.sessions.filter((x) => x.project_id === p.id && x.start && x.end);
+      const open = ss.filter((x) => x.invoice_id == null && !reserved.has(x.id));
+      const last = ss.reduce((m, x) => (!m || x.end > m ? x.end : m), null);
+      return { p, total: hours(ss), open: hours(open), rate: num(p.hourly_rate), last };
+    }).sort((a, b) => (b.last || 0) - (a.last || 0));
+    const T = rows.reduce((t, r) => ({ total: t.total + r.total, open: t.open + r.open, amt: t.amt + r.open * r.rate }), { total: 0, open: 0, amt: 0 });
+    const cell = (h, txt) => (h > 0 ? txt : "—");
+    el.innerHTML = `<table class="table">
+      <thead><tr><th>Projet</th><th class="r">Heures</th><th class="r">Non facturées</th><th class="r">À facturer (HT)</th><th>Dernier travail</th></tr></thead>
+      <tbody>${rows.map((r) => `<tr><td><b>${esc(r.p.name)}</b><div class="sub">${euro(r.rate)} / h</div></td>
+        <td class="r num">${fmtHours(r.total)}</td>
+        <td class="r num">${cell(r.open, fmtHours(r.open))}</td>
+        <td class="r num">${cell(r.open, euro(round2(r.open * r.rate)))}</td>
+        <td class="num sub">${r.last ? frDate(isoLocal(r.last)) : "—"}</td></tr>`).join("")}
+        ${rows.length > 1 ? `<tr><td><b>Total</b></td><td class="r num"><b>${fmtHours(T.total)}</b></td><td class="r num"><b>${cell(T.open, fmtHours(T.open))}</b></td><td class="r num"><b>${cell(T.open, euro(round2(T.amt)))}</b></td><td></td></tr>` : ""}
+      </tbody></table>
+      <div class="hint">Heures lues à ${TT.loadedAt.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}. « Non facturées » : sessions terminées qui ne sont reprises dans aucune facture (montant hors remise et hors arrondi).</div>`;
+  }
+
   function renderClients(selId) {
     const list = store.clients.slice().sort((a, b) => a.nom.localeCompare(b.nom));
     const sel = selId === "nouveau" ? null : getClient(selId);
@@ -1599,18 +1674,25 @@ ${lines}
       <div class="wrap">
         <div class="panel">
           <div class="panel-head">${list.length} client(s)</div>
-          ${list.length ? `<table class="table">${list.map((c) => { const s = stats(c); return `<tr class="click" data-c="${c.id}" ${sel && sel.id === c.id ? 'style="outline:2px solid var(--accent); outline-offset:-2px"' : ""}><td><b>${esc(c.nom)}</b><div class="sub">${esc(clientSummary(c))}</div></td><td class="r num sub">${s.n} doc.<br>${euro(s.total)}</td></tr>`; }).join("")}</table>` : `<div class="empty">Aucun client. Ils sont aussi créés automatiquement lors d'un import d'heures.</div>`}
+          ${list.length ? `<table class="table">${list.map((c) => { const s = stats(c); return `<tr class="click${sel && sel.id === c.id ? " is-sel" : ""}" data-c="${c.id}"><td><b>${esc(c.nom)}</b><div class="sub">${esc(clientSummary(c))}</div></td><td class="r num sub">${s.n} doc.<br>${euro(s.total)}</td></tr>`; }).join("")}</table>` : `<div class="empty">Aucun client. Ils sont aussi créés automatiquement lors d'un import d'heures.</div>`}
         </div>
-        ${sel || selId === "nouveau" ? `<div class="panel" id="clientPanel">
+        ${sel || selId === "nouveau" ? `<div class="client-col"><div class="panel" id="clientPanel">
           <div class="panel-head">${sel ? "Fiche client" : "Nouveau client"}</div>
           <div class="panel-body">${clientFormHTML(sel)}
             <div style="display:flex; gap:8px; flex-wrap:wrap">
               <button class="btn btn-primary" id="cSave">Enregistrer</button>
               ${sel ? `<button class="btn" id="cInvoice">＋ Facture pour ce client</button><button class="btn btn-danger" id="cDel">Supprimer</button>` : ""}
             </div>
-          </div></div>` : `<div class="empty">Sélectionnez un client pour voir ou modifier sa fiche.</div>`}
+          </div></div>${sel ? clientHistoryHTML(sel) : ""}</div>` : `<div class="empty">Sélectionnez un client pour voir ou modifier sa fiche.</div>`}
       </div>`;
     $$("[data-c]").forEach((tr) => tr.addEventListener("click", () => go("#/clients/" + tr.dataset.c)));
+    const hist = $("#clientHistory");
+    if (hist) {
+      $$("[data-open]", hist).forEach((tr) => tr.addEventListener("click", () => go("#/doc/" + tr.dataset.open)));
+      // Intégré : heures relues à chaque ouverture de la fiche (le suivi continue pendant ce temps).
+      if (EMBEDDED) loadTTFromHost().then(() => fillClientWork(sel, hist)).catch((e) => { const w = $("#histWork", hist); if (w) w.innerHTML = `<div class="notice err">Lecture de DG-Dev Gestion impossible : ${esc(e.message)}</div>`; });
+      else fillClientWork(sel, hist);
+    }
     const panel = $("#clientPanel");
     if (!panel) return;
     growAll(panel);
@@ -1823,10 +1905,6 @@ ${lines}
             ${f("venteCats", "Catégories comptées comme ventes de marchandises", e.venteCats || "", { area: true, ph: "Vente de matériel", hint: "Une par ligne, parmi les catégories du suivi financier (choisies sur chaque ligne de facture). Les autres catégories comptent comme services." })}
             <div class="hint">Valeurs indicatives (2026) : vérifiez les montants en vigueur sur urssaf.fr.</div>
           </div></details>
-          <details class="panel fold" data-fold="temps" ${foldsOpen.has("temps") ? "open" : ""}><summary class="panel-head">Suivi du temps<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
-            <div class="hint">${EMBEDDED ? "Reprendre les coordonnées saisies dans les anciens réglages de facturation (version 1.0)." : "Reprendre les coordonnées saisies dans les réglages de DG-Dev Gestion (fichier <code>%APPDATA%\\SuiviTemps\\suivitemps.db</code>)."}</div>
-            <button class="btn" id="s_fromTT" type="button" style="align-self:flex-start">⏱ Reprendre les coordonnées</button>
-          </div></details>
           <details class="panel fold" data-fold="sauvegarde" ${foldsOpen.has("sauvegarde") ? "open" : ""}><summary class="panel-head">Sauvegarde &amp; archives<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
             ${EMBEDDED ? `
             <div class="hint">Clients, devis, factures et avoirs sont enregistrés dans la base de DG-Dev Gestion, avec le suivi du temps. Une copie de cette base est faite <b>automatiquement chaque jour</b> au démarrage (30 dernières gardées) et chaque document émis est <b>archivé en PDF</b>. Par défaut dans <code>Documents\\DG-Dev Gestion</code> ; un nouveau dossier (clé USB, dossier synchronisé OneDrive / Google Drive…) s'applique tout de suite, les fichiers déjà faits restent où ils sont.</div>
@@ -1921,15 +1999,6 @@ ${lines}
         store = normalize(d); setDraft = null; save(true); toast("Sauvegarde restaurée"); go("#/tableau-de-bord");
       }).catch((err) => notify("Restauration impossible : " + err.message));
     });
-    $("#s_fromTT").addEventListener("click", () => pickTT().then(async (tt) => {
-      const s = tt.settings, map = { company: "nom", company_tagline: "tagline", company_address: "adresse", company_siret: "siret", company_vat: "tvaIntra", company_email: "email", company_phone: "tel", company_website: "site", company_iban: "iban", company_bic: "bic", company_insurance: "assurance", company_payment_days: "delaiJours" };
-      const changes = Object.keys(map).filter((k) => s[k] && String(s[k]).trim() && String(s[k]).trim() !== String(e[map[k]] || "").trim());
-      if (!changes.length) { toast("Rien de nouveau dans DG-Dev Gestion"); return; }
-      if (!(await ask("Reprendre les coordonnées ?", "Ces champs seront remplacés par les valeurs de DG-Dev Gestion :\n\n" + changes.map((k) => "• " + map[k] + " : " + String(s[k]).replace(/\r?\n/g, ", ")).join("\n"), { ok: "Remplacer" }))) return;
-      changes.forEach((k) => { const v = String(s[k]).replace(/\r\n/g, "\n").trim(); e[map[k]] = map[k] === "delaiJours" ? num(v) : v; });
-      if (s.company_vat_rate !== undefined) { const r = num(s.company_vat_rate); e.regime = r > 0 ? "tva" : "franchise"; if (r > 0) e.tauxTva = r; }
-      renderSettings(); toast("Coordonnées reprises : vérifiez puis enregistrez");
-    }).catch(() => {}));
   }
 
   function resizeImage(file, max) {
@@ -2066,16 +2135,6 @@ ${lines}
     });
   }
 
-  /* Demande le fichier .db (ou réutilise celui déjà chargé). En mode intégré : lecture directe. */
-  function pickTT(force) {
-    if (EMBEDDED) return loadTTFromHost();
-    if (TT && !force) return Promise.resolve(TT);
-    return new Promise((resolve, reject) => {
-      const m = openModal("Ouvrir la base de DG-Dev Gestion", ttPickerHTML(), `<button class="btn" data-close>Annuler</button>`);
-      $$("[data-close]", m).forEach((b) => b.addEventListener("click", () => reject(new Error("annulé"))));
-      bindTTPicker(m, () => { closeModal(); resolve(TT); });
-    });
-  }
   function ttPickerHTML() {
     return `<div class="notice">Sélectionnez le fichier <b>suivitemps.db</b> de DG-Dev Gestion. Il se trouve dans :<br><code>%APPDATA%\\SuiviTemps\\suivitemps.db</code><br>
       <span class="hint">Astuce : dans la fenêtre d'ouverture, collez <code>%APPDATA%\\SuiviTemps</code> dans la barre d'adresse puis Entrée.</span></div>

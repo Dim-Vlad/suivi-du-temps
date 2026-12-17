@@ -105,6 +105,7 @@ public partial class MainWindow : Window
         if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
+        UpdateTray();
     }
 
     /// <summary>
@@ -397,6 +398,7 @@ public partial class MainWindow : Window
             ActiveLabel.Text = string.IsNullOrWhiteSpace(_activeTaskName)
                 ? $"{_activeProject.Name}  ({mode})"
                 : $"{_activeProject.Name} › {_activeTaskName}  ({mode})";
+            if (!IsVisible) UpdateTrayText();   // infobulle de l'icône : temps écoulé
         }
         else
         {
@@ -429,7 +431,9 @@ public partial class MainWindow : Window
             ? _repo.GetTasks(p.Id).FirstOrDefault(t => t.Id == tid)?.Name
             : null;
         ReloadProjects();
+        PopulateTasks();
         UpdateManualButton();
+        UpdateTray();
         Tick();
     }
 
@@ -445,7 +449,9 @@ public partial class MainWindow : Window
         if (reload)
         {
             ReloadProjects();
+            PopulateTasks();
             UpdateManualButton();
+            UpdateTray();
             Tick();
         }
     }
@@ -474,7 +480,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var taskId = SelectedTaskId();   // à capturer AVANT StopActive (qui recharge la liste et remet la tâche à « Aucune »)
+        var taskId = _tasksProjectId == p.Id ? SelectedTaskId() : null;   // à capturer AVANT StopActive (qui recharge la liste et remet la tâche à « Aucune »)
         StopActive();                    // le manuel prend la priorité
         StartSession(p, manual: true, taskId: taskId);
     }
@@ -484,7 +490,7 @@ public partial class MainWindow : Window
     {
         // S'il y a une session (quelle qu'elle soit), on l'arrête ; sinon on démarre sur le projet sélectionné.
         if (_activeSessionId is not null) { StopActive(); return; }
-        if (Selected is not null) StartSession(Selected, manual: true, taskId: SelectedTaskId());
+        if (Selected is not null) StartSession(Selected, manual: true, taskId: _tasksProjectId == Selected.Id ? SelectedTaskId() : null);
         ShowFromTray();
     }
 
@@ -499,15 +505,29 @@ public partial class MainWindow : Window
         Tick();   // reflète tout de suite le projet choisi dans « En cours »
     }
 
+    /// <summary>Projet dont les sous-tâches sont dans le menu « Sous-tâche ».</summary>
+    private int? _tasksProjectId;
+
+    /// <summary>
+    /// Remplit le menu « Sous-tâche ». Pendant un chrono, le panneau « En cours » reste figé :
+    /// le menu montre la sous-tâche en cours (verrouillé), quel que soit le projet sélectionné.
+    /// </summary>
     private void PopulateTasks()
     {
+        var running = _activeSessionId is not null && _activeProject is not null;
+        var project = running ? _activeProject : Selected;
         var list = new List<ProjectTask> { new() { Id = 0, Name = "— Aucune —" } };
-        if (Selected is not null) list.AddRange(_repo.GetTasks(Selected.Id).Where(t => !t.Done));
+        if (project is not null) list.AddRange(_repo.GetTasks(project.Id).Where(t => !t.Done));
+        // Une sous-tâche terminée pendant le chrono reste affichée.
+        if (running && _activeTaskId is int rid && list.All(t => t.Id != rid))
+            list.Add(new ProjectTask { Id = rid, Name = _activeTaskName ?? "Sous-tâche" });
+        _tasksProjectId = project?.Id;
         ActiveTaskBox.ItemsSource = list;
 
-        // Si un chrono tourne sur ce projet, on garde sa tâche affichée ; sinon « — Aucune — ».
-        int wantId = (_activeProject is not null && Selected?.Id == _activeProject.Id && _activeTaskId is int tid) ? tid : 0;
+        int wantId = running && _activeTaskId is int tid ? tid : 0;
         ActiveTaskBox.SelectedItem = list.FirstOrDefault(t => t.Id == wantId) ?? list[0];
+        ActiveTaskBox.IsEnabled = !running;
+        ActiveTaskBox.ToolTip = running ? "Sous-tâche du chrono en cours (arrêtez-le pour en changer)" : null;
     }
 
     // ---------------- CRUD projets ----------------
@@ -750,7 +770,7 @@ public partial class MainWindow : Window
         }
         // Re-applique le raccourci (il a pu changer) et l'état du tray.
         InitHotkey();
-        _tray?.SetEnabled(_repo.GetSetting(SettingKeys.Tray) == "1");
+        UpdateTray();
     }
 
     // ---------------- Tray / raccourci / fenêtre ----------------
@@ -761,8 +781,25 @@ public partial class MainWindow : Window
         _tray.ShowRequested = ShowFromTray;
         _tray.QuitRequested = QuitApplication;
         _tray.ToggleRequested = ToggleFromHotkey;
-        _tray.SetEnabled(_repo.GetSetting(SettingKeys.Tray) == "1");
+        UpdateTray();
     }
+
+    /// <summary>
+    /// Icône de notification : affichée si le réglage est activé, et dans tous les cas tant qu'un
+    /// chrono tourne fenêtre cachée (sinon plus rien ne signale ni ne permet d'arrêter le chrono).
+    /// </summary>
+    private void UpdateTray()
+    {
+        if (_tray is null) return;
+        var running = _activeSessionId is not null;
+        _tray.SetEnabled(_repo.GetSetting(SettingKeys.Tray) == "1" || (running && !IsVisible));
+        UpdateTrayText();
+    }
+
+    private void UpdateTrayText() =>
+        _tray?.SetText(_activeSessionId is not null
+            ? $"⏱ {BigTimer.Text} — {ActiveLabel.Text}"
+            : "DG-Dev Gestion — aucun chrono");
 
     private void InitHotkey()
     {
@@ -776,12 +813,16 @@ public partial class MainWindow : Window
         Show();
         WindowState = WindowState.Normal;
         Activate();
+        UpdateTray();
     }
 
     private void MainWindow_StateChanged(object? sender, EventArgs e)
     {
         if (WindowState == WindowState.Minimized && _repo.GetSetting(SettingKeys.Tray) == "1")
+        {
             Hide();
+            UpdateTray();
+        }
     }
 
     private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
@@ -797,7 +838,7 @@ public partial class MainWindow : Window
                     "Un chrono est en cours\n" +
                     $"« {what} » — {BigTimer.Text}.\n\n" +
                     "• Arrêter et enregistrer : la session s'arrête maintenant et est enregistrée.\n" +
-                    "• Continuer en arrière-plan : le chrono continue ; rouvrez la fenêtre par le bouton « ⏱ Suivi du temps » du Gestionnaire de facturation.",
+                    "• Continuer en arrière-plan : le chrono continue ; rouvrez la fenêtre par l'icône ⏱ de la zone de notification (à côté de l'horloge) ou par le bouton « ⏱ Suivi du temps » du Gestionnaire de facturation.",
                     "Suivi du temps", MessageBoxButton.YesNoCancel, MessageBoxImage.Question,
                     "Arrêter et enregistrer", "Continuer en arrière-plan");
                 if (r == MessageBoxResult.Cancel) return;              // la fenêtre reste ouverte
@@ -805,6 +846,9 @@ public partial class MainWindow : Window
             }
             SaveWindowSize();
             Hide();
+            UpdateTray();
+            if (_activeSessionId is not null)
+                _tray?.ShowBalloon("Le chrono continue", ActiveLabel.Text + " — clic droit sur l'icône pour l'arrêter, double-clic pour rouvrir.");
             return;
         }
         // Quitter : la facturation enregistre d'abord ses dernières modifications ; sa fermeture

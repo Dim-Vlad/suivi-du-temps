@@ -49,11 +49,17 @@
                 </Grid>
 
                 <!-- Cumul tous projets (depuis le début) -->
-                <TextBlock Text="Cumul (tous projets, depuis le début)" FontSize="14" FontWeight="SemiBold" Margin="0,20,0,8"/>
+                <!-- Le cumul part du début, ou de la dernière remise à zéro (aucune session n'est effacée). -->
+                <DockPanel Margin="0,20,0,8">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="BtnCumulFull" Content="Repartir du début" Click="CumulFull_Click" Margin="0,0,8,0" Visibility="Collapsed"/>
+                        <Button Content="Remettre à zéro" Click="CumulReset_Click"/>
+                    </StackPanel>
+                    <TextBlock x:Name="CumulTitle" Text="Cumul (tous projets, depuis le début)" FontSize="14" FontWeight="SemiBold"
+                               VerticalAlignment="Center" TextWrapping="Wrap"/>
+                </DockPanel>
                 <Grid>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="12"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="12"/>
                         <ColumnDefinition Width="*"/>
@@ -66,50 +72,8 @@
                     </Border>
                     <Border Grid.Column="2" Background="{DynamicResource Surface}" CornerRadius="12" Padding="16">
                         <StackPanel>
-                            <TextBlock Text="Montant total" Style="{StaticResource Muted}" TextWrapping="Wrap"/>
-                            <TextBlock x:Name="TotalAllAmount" Text="—" FontSize="20" FontWeight="Bold"
-                                       Foreground="{DynamicResource Success}" Margin="0,4,0,0"/>
-                        </StackPanel>
-                    </Border>
-                    <Border Grid.Column="4" Background="{DynamicResource Surface}" CornerRadius="12" Padding="16">
-                        <StackPanel>
                             <TextBlock Text="Projets" Style="{StaticResource Muted}" TextWrapping="Wrap"/>
                             <TextBlock x:Name="ProjectCount" Text="—" FontSize="20" FontWeight="Bold" Margin="0,4,0,0"/>
-                        </StackPanel>
-                    </Border>
-                </Grid>
-
-                <!-- Facturation -->
-                <TextBlock Text="Facturation" FontSize="14" FontWeight="SemiBold" Margin="0,20,0,8"/>
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="12"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="12"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <Border Grid.Column="0" Background="{DynamicResource Surface}" CornerRadius="12" Padding="16">
-                        <StackPanel>
-                            <TextBlock Text="En attente de paiement" Style="{StaticResource Muted}" TextWrapping="Wrap"/>
-                            <TextBlock x:Name="UnpaidAmount" Text="—" FontSize="20" FontWeight="Bold"
-                                       Foreground="{DynamicResource Warn}" Margin="0,4,0,0"/>
-                            <TextBlock x:Name="UnpaidCount" Text="" Style="{StaticResource Muted}" Margin="0,2,0,0"/>
-                        </StackPanel>
-                    </Border>
-                    <Border Grid.Column="2" Background="{DynamicResource Surface}" CornerRadius="12" Padding="16">
-                        <StackPanel>
-                            <TextBlock Text="Brouillons" Style="{StaticResource Muted}" TextWrapping="Wrap"/>
-                            <TextBlock x:Name="DraftAmount" Text="—" FontSize="20" FontWeight="Bold" Margin="0,4,0,0"/>
-                            <TextBlock x:Name="DraftCount" Text="" Style="{StaticResource Muted}" Margin="0,2,0,0"/>
-                        </StackPanel>
-                    </Border>
-                    <Border Grid.Column="4" Background="{DynamicResource Surface}" CornerRadius="12" Padding="16">
-                        <StackPanel>
-                            <TextBlock Text="Payé" Style="{StaticResource Muted}" TextWrapping="Wrap"/>
-                            <TextBlock x:Name="PaidAmount" Text="—" FontSize="20" FontWeight="Bold"
-                                       Foreground="{DynamicResource Success}" Margin="0,4,0,0"/>
-                            <TextBlock x:Name="PaidCount" Text="" Style="{StaticResource Muted}" Margin="0,2,0,0"/>
                         </StackPanel>
                     </Border>
                 </Grid>
@@ -146,6 +110,9 @@
             </StackPanel>
         </ScrollViewer>
 
-        <Button Grid.Row="2" Content="Fermer" Click="Close_Click" HorizontalAlignment="Right" Width="110" Margin="0,16,0,0"/>
+        <DockPanel Grid.Row="2" Margin="0,16,0,0">
+            <Button DockPanel.Dock="Right" Content="Fermer" Click="Close_Click" Width="110"/>
+            <Button Content="Exporter (CSV)…" Click="Export_Click" HorizontalAlignment="Left"/>
+        </DockPanel>
     </Grid>
 </Window>

@@ -149,6 +149,23 @@
 
         <!-- Le client est choisi parmi les fiches du Gestionnaire de facturation (onglet Clients). -->
         <TextBlock Text="Client" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
+        <!-- Recherche : ne garde dans la liste que les clients dont le nom contient le texte saisi. -->
+        <Grid x:Name="ClientSearchPanel" Margin="0,0,0,6">
+            <TextBox x:Name="ClientSearch" TextChanged="ClientSearch_TextChanged"/>
+            <TextBlock Text="🔍 Rechercher un client…" Foreground="{DynamicResource TextMuted}"
+                       IsHitTestVisible="False" VerticalAlignment="Center" Margin="11,0,0,0" FontSize="13">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Text, ElementName=ClientSearch}" Value="">
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </Grid>
         <ComboBox x:Name="ClientBox" MinHeight="32" Margin="0,0,0,6" SelectionChanged="ClientBox_SelectionChanged"/>
         <TextBlock x:Name="ClientSummary" Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6"/>
         <TextBlock Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,16"

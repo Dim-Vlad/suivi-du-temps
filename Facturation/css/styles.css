@@ -102,6 +102,14 @@ a{color:var(--accent)}
 .dirty-flag.on{color:var(--warn); font-weight:600}
 .wrap{display:grid; grid-template-columns:minmax(340px,440px) 1fr; gap:22px; align-items:start}
 @media (max-width:900px){ .wrap{grid-template-columns:1fr} }
+/* Fiche client : historique (documents, montants, heures suivies) */
+/* Ligne sélectionnée : fond teinté + barre à gauche (un outline serait coupé par les coins arrondis du panneau) */
+.table tr.is-sel td{background:color-mix(in srgb, var(--accent) 14%, transparent)}
+.table tr.is-sel td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
+.client-col{display:flex; flex-direction:column; gap:22px; min-width:0}
+.kpis.hist-kpis{grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); margin-bottom:0}
+.hist-kpis .kpi .k-val{font-size:21px}
+.hist-title{font-weight:700; font-size:13px; margin:6px 0 -4px}
 
 /* ====== Panneaux ====== */
 .panel{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); overflow:hidden}
@@ -189,6 +197,7 @@ textarea{resize:vertical; min-height:44px; overflow:hidden}
 .badge.paid,.badge.accepted{color:var(--ok)}
 .badge.late,.badge.refused{color:var(--danger)}
 .badge.sent{color:#7a4bb0}
+.badge.credited{color:var(--muted)}
 @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .badge.issued{color:#8aa6f0} :root:not([data-theme="light"]) .badge.sent{color:#c09ae8} }
 
 /* ====== Tableau de bord ====== */

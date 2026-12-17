@@ -8,6 +8,7 @@ public static class SettingKeys
     public const string Hotkey = "hotkey";      // ex. "Ctrl+Alt+S" ; vide = désactivé
     public const string Autostart = "autostart"; // info ; la vérité fait foi dans le registre
     public const string BackupDir = "backup_dir";   // dossier des sauvegardes de la base ; vide = Documents\DG-Dev Gestion\Sauvegardes
+    public const string DashboardSince = "dashboard_since"; // tableau de bord : cumul compté depuis cette date (UTC, ISO) ; vide = depuis le début
     public const string ArchiveDir = "archive_dir"; // dossier des archives PDF ; vide = Documents\DG-Dev Gestion\Archives
 
     // --- Taille/position de la fenêtre principale (restaurées à l'ouverture) ---

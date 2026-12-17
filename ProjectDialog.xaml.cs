@@ -28,6 +28,9 @@ public partial class ProjectDialog : Window
     /// <summary>Client du projet supprimé de la facturation : élément affiché, et ses vraies données.</summary>
     private BillingClient? _orphanItem, _orphan;
 
+    /// <summary>Liste complète (avant filtrage par la recherche).</summary>
+    private List<object> _allClientItems = new();
+
     /// <param name="clients">Fiches clients du Gestionnaire de facturation.</param>
     public ProjectDialog(IReadOnlyList<BillingClient> clients)
     {
@@ -79,10 +82,39 @@ public partial class ProjectDialog : Window
             }
             selected = c;
         }
+        _allClientItems = items;
+        ClientSearch.Text = "";
         ClientBox.ItemsSource = items;
         ClientBox.SelectedItem = selected;
+        ClientSearchPanel.Visibility = clients.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (clients.Count == 0)
             ClientSummary.Text = "Aucun client pour l'instant : créez-le d'abord dans le Gestionnaire de facturation.";
+    }
+
+    /// <summary>
+    /// Filtre la liste des clients sur le texte saisi (sans tenir compte des majuscules ni des accents).
+    /// Si le client choisi ne correspond plus, le premier client trouvé est sélectionné.
+    /// </summary>
+    private void ClientSearch_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        var q = ClientSearch.Text.Trim();
+        var current = ClientBox.SelectedItem;
+        List<object> items;
+        if (q.Length == 0) items = _allClientItems;
+        else
+        {
+            var cmp = CultureInfo.CurrentCulture.CompareInfo;
+            const CompareOptions opts = CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace;
+            items = _allClientItems.Where(o => o is BillingClient c && cmp.IndexOf(c.Nom, q, opts) >= 0).ToList();
+        }
+        ClientBox.ItemsSource = items;
+        if (current is not null && items.Contains(current)) ClientBox.SelectedItem = current;
+        else if (items.Count > 0) ClientBox.SelectedItem = items[0];
+        else
+        {
+            ClientBox.SelectedItem = null;
+            ClientSummary.Text = $"Aucun client ne correspond à « {q} ».";
+        }
     }
 
     private void ClientBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -167,6 +199,11 @@ public partial class ProjectDialog : Window
 
         RoundingMinutes = (RoundingBox.SelectedItem is ComboBoxItem it && it.Tag is string t && int.TryParse(t, out var rm)) ? rm : 0;
 
+        if (ClientBox.SelectedItem is null)
+        {
+            Warn("Aucun client ne correspond à la recherche : corrigez-la, ou effacez-la et choisissez « (aucun client) ».");
+            return;
+        }
         Client = ClientBox.SelectedItem as BillingClient;
         if (Client is not null && ReferenceEquals(Client, _orphanItem)) Client = _orphan; // garde le vrai nom
         OrderRef = Nullify(OrderRefBox.Text);
