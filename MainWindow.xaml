@@ -117,23 +117,10 @@
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold"/>
-                                            <!-- « pour le compte de <client> », masqué si le projet n'a pas de client -->
-                                            <TextBlock FontSize="13" VerticalAlignment="Bottom" Margin="6,0,0,1">
-                                                <Run Text="pour le compte de" Foreground="{DynamicResource TextMuted}"/>
-                                                <Run Text="{Binding ClientName, Mode=OneWay}" FontWeight="SemiBold"/>
-                                                <TextBlock.Style>
-                                                    <Style TargetType="TextBlock">
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding ClientName}" Value="{x:Null}">
-                                                                <Setter Property="Visibility" Value="Collapsed"/>
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                        <!-- Nom du projet et alertes de budget : passent à la ligne plutôt que sous le chrono -->
+                                        <WrapPanel>
+                                            <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                                             <TextBlock Text="⚠ budget dépassé" Foreground="{DynamicResource Danger}" FontSize="12"
                                                        VerticalAlignment="Center" Margin="8,1,0,0">
                                                 <TextBlock.Style>
@@ -160,7 +147,24 @@
                                                     </Style>
                                                 </TextBlock.Style>
                                             </TextBlock>
-                                        </StackPanel>
+                                        </WrapPanel>
+                                        <!-- « Pour le compte de <client> » sur sa propre ligne, masqué si le projet n'a pas de client -->
+                                        <TextBlock FontSize="13" Margin="0,2,0,0" TextTrimming="CharacterEllipsis">
+                                            <Run Text="Pour le compte de" Foreground="{DynamicResource TextMuted}"/>
+                                            <Run Text="{Binding ClientName, Mode=OneWay}" Foreground="{DynamicResource Text}" FontWeight="SemiBold"/>
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding ClientName}" Value="{x:Null}">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding ClientName}" Value="">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
                                         <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
                                             <TextBlock Text="{Binding HourlyRate, StringFormat='{}{0:0.##} €/h'}" Style="{StaticResource Muted}"/>
                                             <TextBlock Text="  •  auto: " Style="{StaticResource Muted}"/>
