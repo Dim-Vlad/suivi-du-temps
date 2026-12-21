@@ -388,6 +388,7 @@ table.fac-lignes th{
   color:#fff; background:#1d1f3b; padding:8px 9px; font-weight:700;
 }
 table.fac-lignes th.r,table.fac-lignes td.r{text-align:right}
+table.fac-lignes th.r{white-space:nowrap}
 table.fac-lignes td{padding:8px 9px; border-bottom:1px solid #eceef3; vertical-align:top}
 table.fac-lignes td.num{font-variant-numeric:tabular-nums; white-space:nowrap}
 table.fac-lignes .detail{color:#6b7188; font-size:11px; white-space:pre-line; margin-top:2px}
@@ -413,14 +414,15 @@ table.fac-lignes .detail.l-remise{color:var(--p-accent); font-weight:600}
 
 /* ====== Impression : seul le document sort ====== */
 @media print{
-  /* Marges de page (répétées sur chaque page) et numérotation « Page X / Y » en bas à droite. */
-  @page{size:A4; margin:10mm 12mm 12mm; @bottom-right{content:"Page " counter(page) " / " counter(pages); font:8pt Arial,sans-serif; color:#8a8f9c; vertical-align:top; padding-top:3mm}}
+  /* Marges de page (répétées sur chaque page) et numérotation « Page X / Y » en bas à droite.
+     Fond blanc obligatoire : sinon WebView2 remplit les marges avec la couleur du thème (bord sombre autour du PDF). */
+  @page{size:A4; margin:10mm 12mm 12mm; background:#fff; @bottom-right{content:"Page " counter(page) " / " counter(pages); font:8pt Arial,sans-serif; color:#8a8f9c; vertical-align:top; padding-top:3mm}}
   body{background:#fff}
   .toolbar,.sidebar,.no-print,.page-head,.modal-back,.dlg-back,.manual-back,.toast{display:none !important}
   .page{padding:0; margin:0; max-width:none}
   .wrap{display:block}
   .paper-scroll{overflow:visible}
-  .facture{width:auto; min-height:auto; margin:0; box-shadow:none; padding:0}
+  .facture{width:auto; min-height:auto; margin:0; box-shadow:none; padding:0 1px 0 0} /* 1px : sinon le bord droit des cadres est rogné */
   table.fac-lignes td{padding:6px 9px}
   .fac-paiement{margin-top:16px}
   .fac-mentions{margin-top:14px}

@@ -1,5 +1,5 @@
 ===========================================
-   DG-DEV GESTION  —  version 1.8.1
+   DG-DEV GESTION  —  version 1.8.2
 ===========================================
 
 Application Windows de gestion de l'EI DG-Dev : facturation et suivi du temps de travail.
