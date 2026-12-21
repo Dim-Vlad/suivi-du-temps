@@ -1009,6 +1009,7 @@
       if (isF) actions.push(`<button class="btn" data-act="credit">Créer un avoir</button>`);
       if (isLastNumber(doc) && doc.statut !== "payee") actions.push(`<button class="btn" data-act="unissue" title="Possible uniquement pour le dernier numéro émis">Annuler l'émission</button>`);
     }
+    if (locked) actions.push(`<button class="btn" data-act="mail" title="Mail prêt à relire, avec le PDF ${isD ? "du devis" : isA ? "de l'avoir" : "de la facture"}">✉ Préparer le mail</button>`);
     actions.push(`<button class="btn" data-act="duplicate">Dupliquer</button>`);
     if (EMBEDDED) {
       actions.push(`<button class="btn" data-act="print">🖨 Imprimer</button>`);
@@ -1021,7 +1022,7 @@
 
     app.innerHTML = `
       <div class="page-head sticky no-print">
-        <a class="btn" href="#/documents">← Documents</a>
+        <a class="btn" href="#/documents">← Retour aux documents</a>
         <h2>${esc(docTitle(doc))}</h2> ${badge(doc)}
         <div class="spacer"></div>
         ${actions.join("")}
@@ -1029,6 +1030,7 @@
       <div class="wrap">
         <div class="sidebar">
           ${locked ? `<div class="notice">${isD ? "Devis finalisé" : "Document émis"} : son contenu est verrouillé (obligation de numérotation continue). ${isF ? "Pour corriger une facture émise, créez un avoir puis une nouvelle facture." : ""}</div>` : ""}
+          ${gmDocHtml(doc)}
           ${(isF || isA) && locked ? paymentPanel(doc) : ""}
           ${(isF || isA) && !locked ? `<div class="notice">Brouillon : ${isA ? "l'avoir" : "la facture"} n'a pas encore de numéro. Cliquez sur « Émettre ${isA ? "l'avoir" : "la facture"} » pour ${isA ? "pouvoir ensuite enregistrer le remboursement" : "pouvoir ensuite la marquer comme payée"}.</div>` : ""}
           <fieldset id="docForm" ${locked ? "disabled" : ""}>
@@ -1227,6 +1229,7 @@
         } catch (e) { toast("⚠ Enregistrement impossible : " + e.message, 5000); }
         break;
       case "emit": await emitDoc(doc); break;
+      case "mail": openDocMailModal(doc); break;
       case "delete":
         if (await ask("Supprimer ce brouillon ?", "Il sera supprimé définitivement.", { ok: "Supprimer", tone: "danger" })) {
           store.docs = store.docs.filter((d) => d.id !== doc.id);
@@ -1241,12 +1244,13 @@
           await notify("Le rapport " + deMois(envoyee.mois) + " est coché « envoyé » : le client a sans doute déjà reçu la facture " + doc.numero + ".\n\nPour la corriger, créez un avoir puis une nouvelle facture. Si rien n'est parti, décochez d'abord « Rapport envoyé » dans le suivi du mois.", { title: "Annulation bloquée" });
           break;
         }
+        const isF = doc.type === "facture", isD = doc.type === "devis";
         /* Jointe à un brouillon Gmail : le numéro libéré resterait sur une facture prête à partir. */
-        const joint = store.suiviMensuel.map((l) => Object.values(l.brouillons || {}).find((b) => b.facture === doc.id)).find(Boolean);
-        if (joint && !(await ask("Brouillon Gmail à supprimer", "La facture " + doc.numero + " est jointe à un brouillon Gmail du " + rapFrDate(joint.date) + ". S'il est déjà envoyé, gardez la facture et créez un avoir.\n\nSinon, supprimez d'abord ce brouillon dans Gmail : le client recevrait une facture qui n'existe plus.", { ok: "Brouillon supprimé, continuer", cancel: "Garder", tone: "danger" }))) break;
+        const joint = store.suiviMensuel.map((l) => Object.values(l.brouillons || {}).find((b) => b.facture === doc.id)).concat(Object.values(doc.brouillons || {})).find(Boolean);
+        if (joint && !(await ask("Brouillon Gmail à supprimer", (isF ? "La facture " : isD ? "Le devis " : "L'avoir ") + doc.numero + " est joint" + (isF ? "e" : "") + " à un brouillon Gmail du " + rapFrDate(joint.date) + ". S'il est déjà envoyé, gardez " + (isF ? "la facture et créez un avoir" : "le document") + ".\n\nSinon, supprimez d'abord ce brouillon dans Gmail : le client recevrait un document qui n'existe plus.", { ok: "Brouillon supprimé, continuer", cancel: "Garder", tone: "danger" }))) break;
         if (await ask("Annuler l'émission de " + doc.numero + " ?", (suivi.length ? "C'est la facture d'abonnement " + deMois(suivi[0].mois) + ".\n\n" : "") + "N'utilisez ceci que si le document n'a pas encore été envoyé au client. Le numéro sera libéré.", { ok: "Annuler l'émission", cancel: "Garder", tone: "warn" })) {
           store.suiviMensuel.forEach((l) => Object.keys(l.brouillons || {}).forEach((k) => { if (l.brouillons[k].facture === doc.id) delete l.brouillons[k]; }));
-          doc.statut = "brouillon"; doc.numero = ""; delete doc.client; delete doc.emetteur; delete doc.emisLe; save(true); renderEditor(doc);
+          doc.statut = "brouillon"; doc.numero = ""; delete doc.brouillons; delete doc.client; delete doc.emetteur; delete doc.emisLe; save(true); renderEditor(doc);
         }
         break;
       }
@@ -2410,7 +2414,8 @@ ${lines}
   }
 
   /* =================== Mails d'abonnement : préparés ici, relus et envoyés à la main =================== */
-  const mailModele = (id) => Object.assign({}, Mails.MODELES.find((m) => m.id === id), store.mails[id] || {});
+  const modeleOrigine = (id) => Mails.MODELES.concat(Mails.MODELES_DOC).find((m) => m.id === id);
+  const mailModele = (id) => Object.assign({}, modeleOrigine(id), store.mails[id] || {});
   /* Rassemble ce dont mails.js a besoin. Le montant et la date limite viennent de la facture reliée, jamais d'un nouveau calcul. */
   function mailCtx(a, mois) {
     const l = store.suiviMensuel.find((x) => x.abonnementId === a.id && x.mois === mois) || SuiviMois.ligne(a, mois, "");
@@ -2565,14 +2570,105 @@ ${lines}
     $("#mlModele", m).addEventListener("click", async () => { if (await peutPerdre()) openModeleModal(choix.id, () => openMailModal(a, choix.mois, choix.id, depuis)); });
     remplir(); f("id").focus();
   }
+  /* =================== Mail d'un document (Factures & devis) ===================
+     Même principe que les abonnements : un texte prérempli, relu, puis copié ou déposé en brouillon Gmail avec le PDF
+     archivé du document. Le document garde { modèle: { date } } dans doc.brouillons : doublons signalés, annulation protégée. */
+  const DOC_NOMS = { doc_devis: "devis", doc_facture: "facture", doc_relance: "rappel de paiement", doc_avoir: "avoir" };
+  function gmDocHtml(doc) {
+    const b = doc.brouillons || {};
+    return Object.keys(b).length ? `<div class="hint">${Object.keys(b).map((k) => "Brouillon Gmail (" + (DOC_NOMS[k] || k) + ") créé le " + rapFrDate(b[k].date)).join("<br>")}</div>` : "";
+  }
+  function docMailCtx(doc) {
+    const c = clientOf(doc), t = totals(doc), etat = status(doc).key, o = doc.refId ? getDoc(doc.refId) : null;
+    return {
+      type: doc.type, numero: doc.numero || "", etat, objet: doc.objet || "", client: c ? c.nom : "",
+      montant: t.ttc, du: doc.type === "facture" ? netDue(doc) : t.ttc, echeance: doc.echeance || "",
+      acompte: !!doc.acompteDe, acomptePct: doc.type === "devis" ? num(doc.acomptePct) : 0,
+      iban: !!emetteurOf(doc).iban, paiement: (doc.paiement || {}).date || "",
+      origine: doc.type === "avoir" && o ? { numero: o.numero, etat: status(o).key, du: netDue(o) } : null,
+      brouillons: doc.brouillons || {}, today: todayISO()
+    };
+  }
+  function openDocMailModal(doc, id) {
+    const c = clientOf(doc), fiche = getClient(doc.clientId), email = (fiche && fiche.email) || (c && c.email) || "";
+    const ids = Mails.modelesDoc(docMailCtx(doc));
+    let choix = id && ids.includes(id) ? id : ids[0], touche = false;
+    const m = openModal("Préparer le mail — " + docTitle(doc), `
+      ${ids.length > 1 ? `<div><label for="dm_id">Modèle</label><select id="dm_id">${ids.map((x) => `<option value="${x}">${esc(modeleOrigine(x).nom)}${store.mails[x] ? " (modifié)" : ""}</option>`).join("")}</select></div>` : ""}
+      <div class="hint" id="dm_quand"></div>
+      <div class="notice warn" id="dm_alertes" role="status" hidden></div>
+      <div><label for="dm_a">Destinataire</label><div class="mail-ligne"><input id="dm_a" readonly value="${esc(email)}" placeholder="E-mail manquant dans la fiche client"><button class="btn" type="button" id="dmCopA" ${email ? "" : "disabled"}>Copier l'adresse</button></div></div>
+      <div><label for="dm_objet">Objet</label><div class="mail-ligne"><input id="dm_objet"><button class="btn" type="button" id="dmCopO">Copier l'objet</button></div></div>
+      <div><label for="dm_message">Message</label><textarea id="dm_message"></textarea></div>
+      <div class="hint" id="dm_joints" role="status"></div>
+      <div class="hint">Vos retouches ne concernent que ce mail et ne sont pas enregistrées : ${EMBEDDED ? "créez le brouillon ou copiez le message" : "copiez-le, et joignez le PDF à la main"} avant de fermer. Rien n'est envoyé depuis le logiciel.</div>`,
+      `<button class="btn" id="dmModele" type="button">Modifier ce modèle</button><span class="spacer"></span><button class="btn" data-close>Fermer</button><button class="btn${EMBEDDED ? "" : " btn-primary"}" id="dmCopM" type="button">Copier le message</button>${EMBEDDED ? `<button class="btn btn-primary" id="dmGmail" type="button">Créer le brouillon Gmail</button>` : ""}`);
+    $$("#modalFoot [data-close]", m).forEach((b) => b.addEventListener("click", closeModal));
+    const f = (k) => $("#dm_" + k, m), nomPiece = (TYPES[doc.type].label.toLowerCase()) + " " + doc.numero;
+    const manques = () => {
+      const ctx = docMailCtx(doc), reste = Mails.aCompleter(f("objet").value + "\n" + f("message").value);
+      return (store.emetteur.email ? [] : ["votre e-mail manque dans Réglages → Émetteur"])
+        .concat(email ? [] : ["l'e-mail du client manque dans sa fiche"], Mails.manqueDoc(ctx) ? [Mails.manqueDoc(ctx)] : [], reste.length ? ["il reste à compléter " + reste.join(" ")] : []);
+    };
+    const verifier = () => {
+      const reste = Mails.aCompleter(f("objet").value + "\n" + f("message").value);
+      const pb = Mails.alertesDoc(choix, docMailCtx(doc)).concat(reste.length ? ["À compléter avant l'envoi : " + reste.join(" ")] : []);
+      f("alertes").hidden = !pb.length;
+      f("alertes").innerHTML = pb.map((x) => `<div>${esc(x)}</div>`).join("");
+      if (!EMBEDDED) return;
+      const pbs = manques();
+      $("#dmGmail", m).disabled = !!pbs.length;
+      f("joints").textContent = pbs.length ? "Brouillon Gmail impossible pour l'instant : " + pbs.join(" ; ") + "." : "Joint au brouillon Gmail : le PDF " + (doc.type === "facture" ? "de la " : "du ") + nomPiece + ".";
+    };
+    const remplir = () => {
+      const mod = mailModele(choix), v = Mails.valeursDoc(docMailCtx(doc));
+      if (f("id")) f("id").value = choix;
+      f("quand").textContent = "Quand l'envoyer : " + mod.quand;
+      f("objet").value = Mails.remplir(mod.objet, v).replace(/\s*\n\s*/g, " "); f("message").value = Mails.remplir(mod.message, v);
+      touche = false; autoGrow(f("message")); verifier();
+    };
+    const peutPerdre = async () => !touche || ask("Abandonner vos retouches ?", "Le message a été modifié et n'est pas enregistré.", { ok: "Abandonner", tone: "warn" });
+    if (f("id")) f("id").addEventListener("change", async () => { if (await peutPerdre()) { choix = f("id").value; remplir(); } else f("id").value = choix; });
+    ["objet", "message"].forEach((k) => f(k).addEventListener("input", () => { touche = true; if (k === "message") autoGrow(f(k)); verifier(); }));
+    $("#dmCopA", m).addEventListener("click", () => copier(f("a").value, "", "Adresse copiée"));
+    $("#dmCopO", m).addEventListener("click", () => copier(f("objet").value, "", "Objet copié"));
+    $("#dmCopM", m).addEventListener("click", () => { const t = f("message").value; copier(t, Mails.encadre(t) ? Mails.html(t) : "", "Message copié : collez-le dans un nouveau mail"); });
+    if (EMBEDDED) $("#dmGmail", m).addEventListener("click", async (ev) => {
+      const b = ev.currentTarget, id = choix, objet = f("objet").value.trim(), message = f("message").value.trim(), deja = (doc.brouillons || {})[id];
+      if (!objet || !message) { notify("L'objet et le message sont obligatoires."); return; }
+      if (deja && !(await ask("Créer un deuxième brouillon ?", "Un brouillon de ce mail a déjà été déposé le " + rapFrDate(deja.date) + ". Supprimez l'ancien dans Gmail pour ne pas l'envoyer deux fois.", { ok: "Créer quand même", tone: "warn" }))) return;
+      b.disabled = true; b.textContent = "Dépôt en cours…";
+      try {
+        if (!(await gmPret())) return;
+        const e = store.emetteur;
+        await rpc("gmailDraft", {
+          from: e.email, fromName: e.nom || "", to: email, subject: objet, text: message, html: Mails.html(message),
+          invoice: { title: printTitle(doc), year: (doc.date || "").slice(0, 4), issued: doc.emisLe || "" }, report: null
+        });
+        doc.brouillons = Object.assign({}, doc.brouillons, { [id]: { date: todayISO() } });
+        save(true); touche = false;
+        if (document.contains(b)) closeModal();
+        if (location.hash === "#/doc/" + doc.id) renderEditor(doc);
+        await gmFini("Brouillon déposé", "Le mail est dans vos brouillons Gmail, avec le PDF " + (doc.type === "facture" ? "de la " : "du ") + nomPiece + ". Rien n'a été envoyé.");
+      } catch (err) {
+        if (!/^NOPDF:/.test(err.message)) { notify(gmErreur(err).replace(/^./, (x) => x.toUpperCase())); return; }
+        if (await ask("PDF introuvable", "Aucun brouillon n'a été créé. La copie archivée " + (doc.type === "facture" ? "de la " : "du ") + nomPiece + " manque ou date d'avant son émission.\n\nLe logiciel peut la refaire : le PDF est archivé à nouveau. Recréez ensuite le brouillon.", { ok: "Refaire le PDF", tone: "warn" })) {
+          closeModal(); archivePdf(doc);
+        }
+      } finally { if (document.contains(b)) { b.textContent = "Créer le brouillon Gmail"; verifier(); } }
+    });
+    $("#dmModele", m).addEventListener("click", async () => { if (await peutPerdre()) openModeleModal(choix, () => openDocMailModal(doc, choix)); });
+    remplir(); (f("id") || f("objet")).focus();
+  }
+
   /* Texte du modèle, avec ses repères {…}. retour() rouvre le mail en préparation. */
   function openModeleModal(id, retour) {
-    const origine = Mails.MODELES.find((x) => x.id === id), mod = mailModele(id);
+    const origine = modeleOrigine(id), mod = mailModele(id), REP = origine.groupe === "Document" ? Mails.REPERES_DOC : Mails.REPERES;
     const m = openModal("Modifier le modèle — " + origine.nom, `
-      <div class="hint">Ce texte servira pour tous vos clients. Les mots entre accolades sont remplacés par les données du contrat : cliquez sur l'un d'eux pour l'insérer.</div>
+      <div class="hint">Ce texte servira pour tous vos clients. Les mots entre accolades sont remplacés par les données ${origine.groupe === "Document" ? "du document" : "du contrat"} : cliquez sur l'un d'eux pour l'insérer.</div>
       <div><label for="mo_objet">Objet</label><input id="mo_objet" value="${esc(mod.objet)}"></div>
       <div><label for="mo_message">Message</label><textarea id="mo_message">${esc(mod.message)}</textarea></div>
-      <div class="mail-reperes">${Object.keys(Mails.REPERES).map((k) => `<button class="btn btn-sm" type="button" data-repere="{${k}}" title="${esc(Mails.REPERES[k])}">{${k}}</button>`).join("")}</div>`,
+      <div class="mail-reperes">${Object.keys(REP).map((k) => `<button class="btn btn-sm" type="button" data-repere="{${k}}" title="${esc(REP[k])}">{${k}}</button>`).join("")}</div>`,
       `${store.mails[id] ? `<button class="btn btn-danger" id="moReset" type="button">Rétablir le texte d'origine</button>` : ""}<span class="spacer"></span><button class="btn" id="moAnnuler" type="button">Annuler</button><button class="btn btn-primary" id="moSave" type="button">Enregistrer le modèle</button>`);
     const o = $("#mo_objet", m), t = $("#mo_message", m);
     let cible = t;
@@ -2587,7 +2683,7 @@ ${lines}
     $("#moSave", m).addEventListener("click", () => {
       const objet = o.value.trim(), message = t.value.trim();
       if (!objet || !message) { notify("L'objet et le message sont obligatoires."); return; }
-      const inconnus = ((objet + message).match(/\{\w+\}/g) || []).filter((r) => !(r.slice(1, -1) in Mails.REPERES));
+      const inconnus = ((objet + message).match(/\{\w+\}/g) || []).filter((r) => !(r.slice(1, -1) in REP));
       if (inconnus.length) { notify("Repère inconnu : " + inconnus.join(" ") + "\n\nIl ne serait pas remplacé dans le mail."); return; }
       // Identique à l'original : rien à garder, le modèle suivra les futures versions.
       if (objet === origine.objet && message === origine.message) delete store.mails[id]; else store.mails[id] = { objet, message };

@@ -1,5 +1,5 @@
 /* =====================================================================
-   Modèles de mails des abonnements : textes et remplissage (aucun affichage, aucun envoi).
+   Modèles de mails des abonnements et des documents : textes et remplissage (aucun affichage, aucun envoi).
    Séparé de app.js pour pouvoir être testé seul : node --test tests/*.test.js
    Un modèle contient des repères {client}, {montant}… remplacés par les données du contrat, du mois et de la facture.
    Une valeur vaut : un texte ; "" si elle est sans objet (sa ligne disparaît) ; null si elle manque
@@ -196,7 +196,7 @@ Bonne journée,` }
     const connu = (k) => Object.prototype.hasOwnProperty.call(vals, k);
     return texte.split("\n").map((ligne) => {
       const reperes = ligne.match(/\{\w+\}/g) || [];
-      const out = ligne.replace(/\{(\w+)\}/g, (tout, k) => (!connu(k) ? tout : vals[k] === null ? "[" + (REPERES[k] || k) + "]" : vals[k]));
+      const out = ligne.replace(/\{(\w+)\}/g, (tout, k) => (!connu(k) ? tout : vals[k] === null ? "[" + (SENS[k] || k) + "]" : vals[k]));
       return reperes.length && !out.trim() ? null : out.replace(/[ \t]+$/, "");
     }).filter((x) => x !== null).join("\n").replace(/\n{3,}/g, "\n\n");
   }
@@ -268,7 +268,117 @@ Bonne journée,` }
 
   const encadre = (texte) => /━{5}/.test(texte);
 
-  const api = { MODELES, REPERES, valeurs, remplir, aCompleter, joindre, alertes, suggerer, encadre, html };
+  /* =================== Mails des documents (Factures & devis) ===================
+     Un mail par pièce jointe : le PDF archivé du devis, de la facture ou de l'avoir. Listes à part : ces modèles
+     n'ont rien à faire dans le menu des abonnements, et leurs repères ne parlent pas de contrat. */
+  const MODELES_DOC = [
+    { id: "doc_devis", groupe: "Document", types: ["devis"], nom: "Envoi du devis", quand: "Dès que le devis est finalisé.",
+      objet: "Devis {numero} – {objet}",
+      message: `Bonjour,
+
+Vous trouverez ci-joint le devis {numero}{pour_objet}, d'un montant de {montant}.
+{acompte}
+
+Il est valable jusqu'au {validite}. Pour l'accepter, il suffit de me le retourner daté et signé avec la mention « Bon pour accord », ou de me donner votre accord par retour de mail.
+
+Je reste à votre disposition pour toute question.
+
+Bonne journée,` },
+    { id: "doc_facture", groupe: "Document", types: ["facture"], nom: "Envoi de la facture", quand: "Dès que la facture est émise.",
+      objet: "Facture {numero} – {objet}",
+      message: `Bonjour,
+
+Vous trouverez ci-joint la {nature} {numero}{pour_objet}, d'un montant de {montant}.
+
+{reglement}
+
+Merci pour votre confiance,` },
+    { id: "doc_relance", groupe: "Document", types: ["facture"], nom: "Rappel de paiement", quand: "Quand le paiement n'est pas arrivé après la date limite.",
+      objet: "Rappel – facture {numero}",
+      message: `Bonjour,
+
+Sauf erreur de ma part, je n'ai pas encore reçu le règlement de la facture {numero}{pour_objet} ({montant}), attendu pour le {echeance}. Je vous la joins à nouveau.
+
+Pouvez-vous vérifier de votre côté ? Si le paiement est déjà parti, merci de ne pas tenir compte de ce message.
+
+Belle journée,` },
+    { id: "doc_avoir", groupe: "Document", types: ["avoir"], nom: "Envoi de l'avoir", quand: "Dès que l'avoir est émis.",
+      objet: "Avoir {numero} – facture {facture_origine}",
+      message: `Bonjour,
+
+Vous trouverez ci-joint l'avoir {numero}, d'un montant de {montant}, sur la facture {facture_origine}.
+{remboursement}
+
+Bonne journée,` }
+  ];
+
+  const REPERES_DOC = {
+    client: "nom du client", numero: "n° du document", objet: "objet du document (à défaut, nom du client)", pour_objet: "« pour … » suivi de l'objet",
+    montant: "montant TTC", nature: "facture ou facture d'acompte", echeance: "date limite de paiement", validite: "date de validité du devis",
+    acompte: "phrase de l'acompte demandé", reglement: "phrase du règlement", facture_origine: "n° de la facture d'origine", remboursement: "phrase du remboursement ou de la déduction"
+  };
+  // Sens des repères des deux listes, pour les passages entre crochets.
+  const SENS = Object.assign({}, REPERES_DOC, REPERES);
+
+  /* ctx = { type: "devis" | "facture" | "avoir", numero, etat (clé de statut : draft, issued, late, paid, credited, sent, accepted, refused),
+             objet, client, montant: TTC, du: reste à payer, echeance, acompte: facture d'acompte, acomptePct: % demandé par le devis,
+             iban: coordonnées bancaires sur la facture, paiement: date du règlement ou du remboursement,
+             origine: null ou { numero, etat, du } (facture d'un avoir), brouillons: { modèle: { date } }, today } */
+  function valeursDoc(ctx) {
+    const o = ctx.origine, objet = String(ctx.objet || "").trim(), court = objet.replace(/^acompte\s*[—–-]\s*/i, "");
+    const virement = ctx.iban ? " par virement (coordonnées bancaires sur la facture)" : "";
+    let reglement = "";
+    if (ctx.type === "facture") {
+      reglement = ctx.etat === "paid" ? "Elle est déjà réglée" + (ctx.paiement ? " depuis le " + fr(ctx.paiement) : "") + " : merci !"
+        : ctx.etat === "credited" ? "Elle est entièrement annulée par un avoir : vous n'avez rien à régler."
+        : "Merci de procéder au règlement" + (round2(ctx.du) !== round2(ctx.montant) ? " des " + eur(ctx.du) + " restant dus" : "") + virement + " avant le " + fr(ctx.echeance) + ".";
+    }
+    let remboursement = "";
+    if (ctx.type === "avoir") {
+      remboursement = ctx.etat === "paid" ? "Ce montant vous a été remboursé" + (ctx.paiement ? " le " + fr(ctx.paiement) : "") + "."
+        : !o ? null
+        : o.etat === "paid" ? "Je vous rembourse ce montant dans les prochains jours."
+        : n(o.du) <= 0 ? "La facture " + o.numero + " est ainsi annulée : vous n'avez rien à régler."
+        : "Il vient en déduction de cette facture : il reste " + eur(o.du) + " à régler.";
+    }
+    return {
+      client: ctx.client || null, numero: ctx.numero || null, objet: objet || ctx.client || null,
+      pour_objet: court ? " pour « " + court + " »" : "",
+      montant: eur(Math.abs(n(ctx.montant))), nature: ctx.acompte ? "facture d'acompte" : "facture",
+      echeance: ctx.type === "facture" ? fr(ctx.echeance) : "", validite: ctx.type === "devis" ? fr(ctx.echeance) : "",
+      acompte: n(ctx.acomptePct) > 0 ? "Un acompte de " + String(n(ctx.acomptePct)).replace(".", ",") + " % vous sera demandé à l'acceptation." : "",
+      reglement, facture_origine: ctx.type === "avoir" ? (o && o.numero) || null : "", remboursement
+    };
+  }
+
+  /* Modèles proposés pour ce type de document ; le premier est celui qui convient le mieux maintenant. */
+  function modelesDoc(ctx) {
+    const liste = MODELES_DOC.filter((m) => m.types.includes(ctx.type)).map((m) => m.id);
+    return ctx.type === "facture" && ctx.etat === "late" ? liste.reverse() : liste;
+  }
+
+  /* Raison de ne pas joindre le PDF (un brouillon de document n'a ni numéro ni PDF archivé) ; "" = prêt. */
+  const manqueDoc = (ctx) => (ctx.etat === "draft" || !ctx.numero ? "le document est encore un brouillon : émettez-le d'abord" : "");
+
+  /* Ce qui rendrait le mail faux ou prématuré. */
+  function alertesDoc(id, ctx) {
+    const out = [];
+    if (ctx.etat === "draft") out.push("Ce document est encore un brouillon : il n'a pas de numéro.");
+    if (ctx.type === "devis" && ctx.etat === "late") out.push("La date de validité du devis est passée : prolongez-la par un nouveau devis si besoin.");
+    if (ctx.type === "devis" && (ctx.etat === "accepted" || ctx.etat === "refused")) out.push("Ce devis est déjà marqué « " + (ctx.etat === "accepted" ? "Accepté" : "Refusé") + " ».");
+    if (ctx.type === "facture" && ctx.etat === "credited") out.push("Cette facture a été annulée par un avoir.");
+    if (id === "doc_relance") {
+      if (ctx.etat === "paid") out.push("Cette facture est déjà payée.");
+      else if (ctx.etat === "issued") out.push("La date limite de paiement n'est pas encore passée.");
+    }
+    if (id === "doc_facture" && ctx.etat === "late") out.push("La date limite de paiement est passée : le « Rappel de paiement » convient peut-être mieux.");
+    const deja = (ctx.brouillons || {})[id];
+    if (deja) out.push("Un brouillon Gmail de ce mail a déjà été créé le " + fr(deja.date) + ".");
+    return out;
+  }
+
+  const api = { MODELES, REPERES, valeurs, remplir, aCompleter, joindre, alertes, suggerer, encadre, html,
+    MODELES_DOC, REPERES_DOC, valeursDoc, modelesDoc, manqueDoc, alertesDoc };
   if (node) module.exports = api;
   else root.Mails = api;
 })(typeof window !== "undefined" ? window : globalThis);

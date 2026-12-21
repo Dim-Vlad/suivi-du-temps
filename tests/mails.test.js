@@ -126,3 +126,57 @@ test("rapport : le texte n'annonce que ce qui est joint", () => {
   assert.match(texte(pdf, {}), /ci-joint le rapport du mois\./);
   assert.doesNotMatch(texte({}, {}), /ci-joint|\n\n\n/);
 });
+
+/* ---------- Mails des documents (Factures & devis) ---------- */
+const piece = (o) => Object.assign({ type: "facture", numero: "F2026-012", etat: "issued", objet: "Refonte du site", client: "Association Exemple", montant: 450, du: 450, echeance: "2027-01-20", acompte: false, acomptePct: 0, iban: true, paiement: "", origine: null, brouillons: {}, today: "2026-12-22" }, o);
+const mailDoc = (id, c) => { const m = M.MODELES_DOC.find((x) => x.id === id), v = M.valeursDoc(c); return { objet: M.remplir(m.objet, v), message: M.remplir(m.message, v).replace(/\u00a0/g, " ") }; };
+
+test("documents : les modèles n'utilisent que leurs repères, et tout est rempli", () => {
+  const vals = M.valeursDoc(piece());
+  assert.deepEqual(Object.keys(vals).sort(), Object.keys(M.REPERES_DOC).sort());
+  M.MODELES_DOC.forEach((m) => (m.objet + m.message).replace(/\{(\w+)\}/g, (_, k) => assert.ok(k in M.REPERES_DOC, m.id + " : " + k)));
+  const cas = { doc_devis: piece({ type: "devis", numero: "D2026-004" }), doc_facture: piece(), doc_relance: piece({ etat: "late" }),
+    doc_avoir: piece({ type: "avoir", numero: "A2026-001", montant: -100, origine: { numero: "F2026-012", etat: "issued", du: 350 } }) };
+  Object.keys(cas).forEach((id) => { const r = mailDoc(id, cas[id]); assert.deepEqual(M.aCompleter(r.objet + r.message), [], id); });
+});
+test("facture : montant, date limite et virement", () => {
+  const r = mailDoc("doc_facture", piece());
+  assert.equal(r.objet, "Facture F2026-012 – Refonte du site");
+  assert.match(r.message, /la facture F2026-012 pour « Refonte du site », d'un montant de 450,00 €/);
+  assert.match(r.message, /règlement par virement \(coordonnées bancaires sur la facture\) avant le 20\/01\/2027\./);
+  assert.match(mailDoc("doc_facture", piece({ iban: false })).message, /règlement avant le 20\/01\/2027/);
+  assert.match(mailDoc("doc_facture", piece({ du: 350 })).message, /des 350,00 € restant dus/);
+  assert.match(mailDoc("doc_facture", piece({ etat: "paid", paiement: "2026-12-21" })).message, /déjà réglée depuis le 21\/12\/2026/);
+});
+test("facture d'acompte : nommée comme telle, sans « Acompte — » répété", () => {
+  const r = mailDoc("doc_facture", piece({ acompte: true, objet: "Acompte — Refonte du site" }));
+  assert.match(r.message, /la facture d'acompte F2026-012 pour « Refonte du site »/);
+});
+test("devis : validité et acompte", () => {
+  const r = mailDoc("doc_devis", piece({ type: "devis", numero: "D2026-004", echeance: "2027-01-21", acomptePct: 30 }));
+  assert.equal(r.objet, "Devis D2026-004 – Refonte du site");
+  assert.match(r.message, /valable jusqu'au 21\/01\/2027/);
+  assert.match(r.message, /acompte de 30 %/);
+  assert.doesNotMatch(mailDoc("doc_devis", piece({ type: "devis" })).message, /acompte/i);
+});
+test("avoir : montant positif, facture d'origine et suite selon son état", () => {
+  const av = (o) => piece({ type: "avoir", numero: "A2026-001", montant: -100, origine: Object.assign({ numero: "F2026-012", etat: "issued", du: 350 }, o) });
+  const r = mailDoc("doc_avoir", av());
+  assert.equal(r.objet, "Avoir A2026-001 – facture F2026-012");
+  assert.match(r.message, /d'un montant de 100,00 €, sur la facture F2026-012\.\nIl vient en déduction de cette facture : il reste 350,00 € à régler\./);
+  assert.match(mailDoc("doc_avoir", av({ du: 0 })).message, /est ainsi annulée/);
+  assert.match(mailDoc("doc_avoir", av({ etat: "paid" })).message, /Je vous rembourse/);
+  assert.match(mailDoc("doc_avoir", piece({ type: "avoir", origine: null })).message, /\[n° de la facture d'origine\]/);
+});
+test("documents : modèle proposé et alertes", () => {
+  assert.deepEqual(M.modelesDoc(piece()), ["doc_facture", "doc_relance"]);
+  assert.deepEqual(M.modelesDoc(piece({ etat: "late" })), ["doc_relance", "doc_facture"]);
+  assert.deepEqual(M.modelesDoc(piece({ type: "devis" })), ["doc_devis"]);
+  assert.match(M.manqueDoc(piece({ etat: "draft", numero: "" })), /brouillon/);
+  assert.equal(M.manqueDoc(piece()), "");
+  assert.match(M.alertesDoc("doc_relance", piece({ etat: "paid" })).join(), /déjà payée/);
+  assert.match(M.alertesDoc("doc_relance", piece()).join(), /pas encore passée/);
+  assert.match(M.alertesDoc("doc_devis", piece({ type: "devis", etat: "late" })).join(), /validité/);
+  assert.match(M.alertesDoc("doc_facture", piece({ brouillons: { doc_facture: { date: "2026-12-20" } } })).join(), /déjà été créé le 20\/12\/2026/);
+  assert.deepEqual(M.alertesDoc("doc_facture", piece()), []);
+});

@@ -101,6 +101,7 @@
   <a href="#f-docs">Factures &amp; devis</a>
   <a href="#f-editeur">L'éditeur de document</a>
   <a href="#f-cycle">Cycle de vie d'un document</a>
+  <a href="#f-doc-mail">Envoyer un document par mail</a>
   <a href="#f-acompte">Devis, acompte et solde</a>
   <a href="#f-paiement">Paiements et retards</a>
   <a href="#f-avoir">Avoirs et corrections</a>
@@ -182,7 +183,7 @@ tourne, il est arrêté et enregistré après confirmation.</p>
 <h2 style="--k:var(--sky)">2. Gestionnaire de facturation</h2>
 <div class="body">
 <p>La barre du haut donne accès aux huit onglets : <b>Tableau de bord</b>, <b>Factures &amp; devis</b>, <b>Clients</b>,
-<b>Prestations</b>, <b>Abonnements</b>, <b>Suivi financier</b>, <b>Achats</b> et <b>Réglages</b>. À droite, <span class="ui">＋ Devis</span> et
+<b>Prestations</b>, <b>Abonnements</b>, <b>Suivi financier</b>, <b>Achats</b> et <b>Réglages</b>. Juste en dessous, au centre, les grands boutons <span class="ui">＋ Devis</span> et
 <span class="ui">＋ Facture</span> créent directement un nouveau document.
 Chaque onglet a sa couleur (une pastille devant son nom, reprise quand il est ouvert) ; laissez la souris un instant dessus
 pour voir une bulle qui résume la section.</p>
@@ -417,10 +418,24 @@ Les filtres permettent d'afficher un type (factures, devis, avoirs), une année 
   <li><span class="ui">Émettre la facture</span> (ou <span class="ui">Finaliser le devis</span>) attribue le numéro définitif et <b>verrouille</b> le document.
   Une copie PDF est archivée automatiquement.</li>
   <li><span class="ui">Annuler l'émission</span> n'est possible que pour le <b>dernier numéro émis</b> et tant qu'il n'est pas payé : il redevient brouillon.
-  Pour une facture d'abonnement, c'est bloqué dès que « Rapport envoyé » est coché dans le suivi du mois : le client l'a sans doute reçue, il faut un avoir. Si la facture est jointe à un brouillon Gmail, le logiciel vous demande d'abord de supprimer ce brouillon.</li>
+  Pour une facture d'abonnement, c'est bloqué dès que « Rapport envoyé » est coché dans le suivi du mois : le client l'a sans doute reçue, il faut un avoir. Si le document est joint à un brouillon Gmail, le logiciel vous demande d'abord de supprimer ce brouillon.</li>
   <li><span class="ui">Dupliquer</span> crée une copie en brouillon, pratique pour une facture récurrente.</li>
 </ul>
 <div class="warn">Une facture émise ne se modifie plus : c'est une obligation légale. Pour la corriger, créez un <a href="#f-avoir">avoir</a>.</div>
+
+<h3 id="f-doc-mail">Envoyer un document par mail</h3>
+<p>Un devis finalisé, une facture ou un avoir émis a un bouton <span class="ui">✉ Préparer le mail</span> dans l'en-tête de l'éditeur. Il ouvre un mail déjà rédigé pour ce document : numéro, objet, montant, puis selon le cas la date de validité du devis, la date limite de paiement ou la facture concernée par l'avoir.</p>
+<ul>
+  <li><b>Devis</b> : envoi du devis, avec sa validité et l'acompte demandé s'il y en a un.</li>
+  <li><b>Facture</b> : envoi de la facture (ou de la facture d'acompte), ou <b>rappel de paiement</b>. Le rappel est proposé en premier quand la date limite est passée.</li>
+  <li><b>Avoir</b> : envoi de l'avoir, avec ce qu'il change : facture annulée, reste à payer ou remboursement.</li>
+</ul>
+<p>Relisez, puis <span class="ui">Créer le brouillon Gmail</span> : le PDF archivé du document est joint (voir <a href="#f-abo-gmail">Brouillons Gmail</a> pour relier votre compte). Vous pouvez aussi copier l'adresse, l'objet et le message. <b>Rien n'est envoyé depuis le logiciel.</b></p>
+<ul>
+  <li>Un encadré orange signale ce qui rendrait le mail faux : devis expiré ou déjà accepté, facture déjà payée ou annulée par un avoir, brouillon déjà créé.</li>
+  <li>La date du brouillon est notée sous l'en-tête du document. Si vous créez un avoir ou une nouvelle version, supprimez l'ancien brouillon dans Gmail.</li>
+  <li><span class="ui">Modifier ce modèle</span> change le texte pour tous vos documents de ce type. Les repères entre accolades ({numero}, {montant}, {echeance}…) sont remplacés par les données du document.</li>
+</ul>
 
 <h3 id="f-acompte">Devis, acompte et solde</h3>
 <ol class="steps">
