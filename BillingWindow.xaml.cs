@@ -203,10 +203,18 @@ public partial class BillingWindow : Window
                 "saveStore" => SaveStore(p),
                 "getTimeData" => GetTimeData(),
                 "openTimeTracker" => OpenTimeTracker(),
+                "toggleTheme" => ToggleTheme(),
+                // Version de l'exe (<Version> du .csproj), ex. "1.9.1".
+                "appVersion" => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "",
                 "savePdf" => await SavePdfAsync((string?)p["title"] ?? "document", (string?)p["xml"]),
                 "openExternal" => OpenExternal((string?)p["url"]),
                 "saveFile" => SaveFile(p),
                 "archivePdf" => await ArchivePdfAsync((string?)p["title"] ?? "document", (string?)p["year"] ?? "", (string?)p["xml"]),
+                "pageSpeedKey" => SetPageSpeedKey((string?)p["key"]),
+                "pageSpeed" => await PageSpeedService.MeasureAsync(_repo, (string?)p["url"]),
+                "reportPdf" => await ReportPdfAsync((string?)p["title"] ?? "rapport", (string?)p["month"] ?? ""),
+                "gmailAccount" => await SetGmailAccountAsync((string?)p["user"], (string?)p["password"]),
+                "gmailDraft" => await GmailDraftAsync(p),
                 "backupInfo" => BackupInfo(),
                 "backupNow" => BackupNowRpc(),
                 "openFolder" => OpenFolder((string?)p["kind"]),
@@ -244,6 +252,18 @@ public partial class BillingWindow : Window
         return true;
     }
 
+    /// <summary>
+    /// Bouton de thème du Gestionnaire : même effet que celui du suivi du temps. Toutes les fenêtres
+    /// changent (ThemeManager.Changed) et le choix est gardé pour le prochain démarrage.
+    /// </summary>
+    private string ToggleTheme()
+    {
+        ThemeManager.Toggle();
+        var light = ThemeManager.Current == ThemeManager.Theme.Light;
+        _repo.SetSetting(SettingKeys.Theme, light ? "light" : "dark");
+        return light ? "light" : "dark";
+    }
+
     private bool OpenTimeTracker()
     {
         // Après la réponse au message : la fenêtre de suivi peut alors passer devant.
@@ -255,7 +275,7 @@ public partial class BillingWindow : Window
     {
         var settings = new Dictionary<string, string?>();
         foreach (var row in _repo.ReadTable("settings"))
-            if (row["key"] is string k) settings[k] = row["value"]?.ToString();
+            if (row["key"] is string k && k is not (SettingKeys.PageSpeedKey or SettingKeys.GmailAccount)) settings[k] = row["value"]?.ToString();
 
         // Le logo des réglages est un chemin de fichier : la page ne peut pas le lire, on l'envoie en data URL.
         string? logo = null;
@@ -322,6 +342,55 @@ public partial class BillingWindow : Window
         return path;
     }
 
+    /// <summary>Rapport mensuel affiché, enregistré sans question dans Rapports clients\AAAA-MM.</summary>
+    private async Task<string> ReportPdfAsync(string title, string month)
+    {
+        var path = BackupService.ReportPath(month, title);
+        try { await PrintA4Async(path, title, null); }
+        catch (Exception) when (File.Exists(path)) { throw new IOException("Le PDF n'a pas pu être remplacé. S'il est ouvert, fermez-le puis recommencez."); }
+        return path;
+    }
+
+    /// <summary>Enregistre ou retire la clé PageSpeed. La page sait seulement si une clé est présente.</summary>
+    private bool SetPageSpeedKey(string? key)
+    {
+        PageSpeedService.SetKey(_repo, key);
+        return PageSpeedService.HasKey(_repo);
+    }
+
+    /// <summary>Vérifie et enregistre le compte Gmail ; mot de passe vide = suppression. Renvoie l'adresse enregistrée.</summary>
+    private async Task<string?> SetGmailAccountAsync(string? user, string? password)
+    {
+        if (string.IsNullOrWhiteSpace(password)) GmailService.RemoveAccount(_repo);
+        else await GmailService.SetAccountAsync(_repo, user, password);
+        return GmailService.User(_repo);
+    }
+
+    /// <summary>
+    /// Dépose un brouillon dans Gmail. params : { from, fromName, to, subject, text, html,
+    /// invoice?: { title, year, issued }, report?: { title, month } }. La page donne des noms de documents, pas des
+    /// chemins : seuls les PDF des dossiers du logiciel peuvent être joints. S'il en manque un, rien n'est créé.
+    /// </summary>
+    private async Task<bool> GmailDraftAsync(JsonObject p)
+    {
+        var files = new List<string>();
+        if (p["invoice"] is JsonObject inv)
+        {
+            var issued = DateTimeOffset.TryParse((string?)inv["issued"], System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal, out var d) ? d : (DateTimeOffset?)null;
+            files.Add(BackupService.FindArchive((string?)inv["year"] ?? "", (string?)inv["title"] ?? "", issued)
+                      ?? throw new FileNotFoundException("NOPDF:facture"));
+        }
+        if (p["report"] is JsonObject rep)
+        {
+            var path = BackupService.ReportPath((string?)rep["month"] ?? "", (string?)rep["title"] ?? "");
+            files.Add(File.Exists(path) ? path : throw new FileNotFoundException("NOPDF:rapport"));
+        }
+        await GmailService.CreateDraftAsync(_repo, new MailDraft((string?)p["from"] ?? "", (string?)p["fromName"] ?? "", (string?)p["to"] ?? "",
+            (string?)p["subject"] ?? "", (string?)p["text"] ?? "", (string?)p["html"], files));
+        return true;
+    }
+
     /// <summary>params : { name, text, filter } — fichier texte (CSV, JSON) choisi par l'utilisateur.</summary>
     private string? SaveFile(JsonObject p)
     {
@@ -342,6 +411,10 @@ public partial class BillingWindow : Window
     {
         backupDir = BackupService.BackupDir,
         archiveDir = BackupService.ArchiveDir,
+        reportDir = BackupService.ReportDir,
+        reportDefault = BackupService.ReportDir == BackupService.DefaultReportDir,
+        pageSpeed = PageSpeedService.HasKey(_repo),
+        gmail = GmailService.User(_repo),
         backupDefault = BackupService.BackupDir == BackupService.DefaultBackupDir,
         archiveDefault = BackupService.ArchiveDir == BackupService.DefaultArchiveDir,
         last = BackupService.LastBackup()?.ToString("yyyy-MM-ddTHH:mm:ss")
@@ -350,32 +423,34 @@ public partial class BillingWindow : Window
     // La page enregistre d'abord ses données (save(true)) avant d'appeler backupNow.
     private string BackupNowRpc() => BackupService.BackupNow(_repo);
 
-    /// <summary>Choix du dossier des sauvegardes ou des archives PDF ; renvoie le nouveau dossier, ou null si annulé.</summary>
+    /// <summary>Choix du dossier des sauvegardes, des archives PDF ou des rapports ; renvoie le nouveau dossier, ou null si annulé.</summary>
     private string? ChooseFolder(string? kind)
     {
-        var archives = kind == "archives";
+        var current = BackupService.FolderOf(kind);
         var dlg = new Microsoft.Win32.OpenFolderDialog
         {
-            Title = archives ? "Dossier des archives PDF" : "Dossier des sauvegardes de la base",
-            InitialDirectory = Directory.Exists(archives ? BackupService.ArchiveDir : BackupService.BackupDir)
-                ? (archives ? BackupService.ArchiveDir : BackupService.BackupDir)
-                : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
+            Title = kind switch
+            {
+                "archives" => "Dossier des archives PDF",
+                "rapports" => "Dossier des rapports mensuels",
+                _ => "Dossier des sauvegardes de la base"
+            },
+            InitialDirectory = Directory.Exists(current) ? current : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
         };
         if (dlg.ShowDialog(this) != true) return null;
-        BackupService.SetFolder(_repo, archives ? "archives" : "backups", dlg.FolderName);
-        return archives ? BackupService.ArchiveDir : BackupService.BackupDir;
+        BackupService.SetFolder(_repo, kind ?? "backups", dlg.FolderName);
+        return BackupService.FolderOf(kind);
     }
 
     private string ResetFolder(string? kind)
     {
-        var archives = kind == "archives";
-        BackupService.SetFolder(_repo, archives ? "archives" : "backups", null);
-        return archives ? BackupService.ArchiveDir : BackupService.BackupDir;
+        BackupService.SetFolder(_repo, kind ?? "backups", null);
+        return BackupService.FolderOf(kind);
     }
 
     private static bool OpenFolder(string? kind)
     {
-        BackupService.OpenFolder(kind == "archives" ? BackupService.ArchiveDir : BackupService.BackupDir);
+        BackupService.OpenFolder(BackupService.FolderOf(kind));
         return true;
     }
 

@@ -10,18 +10,20 @@
 <body>
 
 <div class="toolbar no-print">
-  <h1><img class="app-icon" src="assets/app-icon.png" alt=""> Gestionnaire de facturation</h1>
+  <h1 title="Gestionnaire de facturation"><img class="app-icon" src="assets/app-icon.png" alt=""> <span class="app-name">Gestionnaire de facturation</span></h1>
   <nav class="nav" id="nav">
-    <a href="#/tableau-de-bord" data-view="dashboard">Tableau de bord</a>
-    <a href="#/documents" data-view="docs">Factures &amp; devis</a>
-    <a href="#/clients" data-view="clients">Clients</a>
-    <a href="#/prestations" data-view="prestations">Prestations</a>
-    <a href="#/suivi" data-view="suivi">Suivi financier</a>
-    <a href="#/achats" data-view="achats">Achats</a>
-    <a href="#/reglages" data-view="settings">Réglages</a>
+    <a href="#/tableau-de-bord" data-view="dashboard" style="--nc:var(--c-sky)" data-tip="Chiffres clés, alertes et échéances à venir">Tableau de bord</a>
+    <a href="#/documents" data-view="docs" style="--nc:var(--c-teal)" data-tip="Créer, émettre et suivre devis, factures et avoirs">Factures &amp; devis</a>
+    <a href="#/clients" data-view="clients" style="--nc:var(--c-violet)" data-tip="Fiches et coordonnées de vos clients">Clients</a>
+    <a href="#/prestations" data-view="prestations" style="--nc:var(--c-sun)" data-tip="Catalogue des prestations et de leurs tarifs">Prestations</a>
+    <a href="#/abonnements" data-view="abonnements" style="--nc:var(--c-pink)" data-tip="Contrats de maintenance, suivi du mois et formules">Abonnements</a>
+    <a href="#/suivi" data-view="suivi" style="--nc:color-mix(in srgb, var(--c-teal) 50%, var(--c-sun))" data-tip="Encaissé, cotisations et argent disponible, mois par mois">Suivi financier</a>
+    <a href="#/achats" data-view="achats" style="--nc:var(--c-coral)" data-tip="Registre des achats et charges de l'activité">Achats</a>
+    <a href="#/reglages" data-view="settings" style="--nc:var(--muted)" data-tip="Émetteur, mentions, sauvegardes, comptes et manuel">Réglages</a>
   </nav>
   <div class="spacer"></div>
   <!-- Visible seulement dans l'application (WebView2) : affiche la fenêtre de suivi du temps. -->
+  <button class="btn" id="btnTheme" type="button" title="Thème clair ou sombre" aria-label="Changer de thème (clair ou sombre)">🌓</button>
   <button class="btn" id="btnTimeTracker" hidden title="Chronomètre, projets et heures à facturer">⏱ Suivi du temps</button>
   <button class="btn" id="btnNewDevis">＋ Devis</button>
   <button class="btn btn-primary" id="btnNewFacture">＋ Facture</button>
@@ -31,6 +33,10 @@
 <div id="modalRoot"></div>
 
 <script src="js/sqlite-reader.js"></script>
+<script src="js/echeances.js"></script>
+<script src="js/suivi-mois.js"></script>
+<script src="js/rapport.js"></script>
+<script src="js/mails.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

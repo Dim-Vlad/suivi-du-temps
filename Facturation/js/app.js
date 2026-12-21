@@ -36,6 +36,7 @@
     t.className = "toast"; t.textContent = msg;
     document.body.appendChild(t);
     setTimeout(() => t.remove(), ms || 2200);
+    return t;
   }
   /* Boîtes de dialogue au style de l'application (remplacent alert / confirm du navigateur).
      dialog() renvoie une promesse : true = bouton principal, false = annuler / Échap. */
@@ -205,6 +206,13 @@
       + natureList(doc.nature).map((n) => `<option ${!isAuto && n === doc.nature ? "selected" : ""}>${esc(n)}</option>`).join("");
   }
 
+  /* Formules d'abonnement proposées au départ ; la grille se modifie dans l'onglet Abonnements. */
+  const HEURE_SUP = 30; // tarif d'une heure de modification supplémentaire, en euros
+  const defaultFormules = () => [
+    { id: uid(), nom: "Entretien", tarif: 25, heures: 0, heureSup: HEURE_SUP, detail: "Mises à jour, sauvegardes hebdomadaires, surveillance, rapport mensuel, remise en ligne après panne" },
+    { id: uid(), nom: "Gestion", tarif: 59, heures: 1, heureSup: HEURE_SUP, detail: "Entretien + 1 h de modifications par mois, assistance prioritaire (48 h ouvrées)" },
+    { id: uid(), nom: "Gestion +", tarif: 99, heures: 2, heureSup: HEURE_SUP, detail: "Gestion + 2 h de modifications par mois, fiche Google Business, bilan trimestriel", google: true }
+  ];
   function defaults() {
     return {
       version: 1,
@@ -255,6 +263,10 @@
       sheetQueue: [],
       achats: [],         // registre des achats : { id, date, fournisseur, desc, nature, piece, mode, montant, tva }
       charges: [],        // charges de fonctionnement : { id, libelle, fournisseur, cat, freq, montant, debut, fin }
+      formules: defaultFormules(), // grille des abonnements : { id, nom, tarif, heures, heureSup, detail, google }
+      abonnements: [],    // registre : { id, clientId, formuleId, formule, statut, tarif, heures, heureSup, paiement, debut, fin, site, moisOffert, rappelLe, suspenduLe, repriseLe, google, notes }
+      suiviMensuel: [],   // une ligne par abonnement et par mois : { id, abonnementId, mois: "AAAA-MM", cond, taches, heures, dispo, factureId, brouillons: { modèle: { date, facture } } }
+      mails: {},          // modèles de mails modifiés seulement : { idDuModele: { objet, message } } (textes d'origine dans mails.js)
       suivi: {},          // par année : { vl, reserve, report, vire: [12 montants] }
       lastBackup: null
     };
@@ -269,6 +281,14 @@
     d.suivi = d.suivi || {};
     d.achats = d.achats || [];
     d.charges = d.charges || [];
+    d.formules = d.formules || def.formules;
+    d.abonnements = d.abonnements || [];
+    d.suiviMensuel = d.suiviMensuel || [];
+    d.mails = d.mails || {};
+    // Données d'avant le suivi mensuel : la fiche Google et le bilan font partie de « Gestion + ».
+    const gestionPlus = (nom) => /gestion\s*\+/i.test(nom || "");
+    d.formules.forEach((f) => { if (f.google === undefined) f.google = gestionPlus(f.nom); });
+    d.abonnements.forEach((a) => { if (a.google === undefined) a.google = gestionPlus(a.formule); });
     // Brouillons créés avant la v1.2 : le nombre de sessions et les heures réelles sortent
     // du détail imprimé et passent dans les données internes de la ligne (rapport d'heures).
     d.docs.forEach((doc) => {
@@ -451,6 +471,8 @@
     else if (view === "reglages") renderSettings();
     else if (view === "suivi") renderSuivi();
     else if (view === "achats") renderAchats();
+    else if (view === "abonnements") renderAbonnements();
+    else if (view === "rapport" && store.suiviMensuel.some((l) => l.id === id && smAbo(l))) { nav = "abonnements"; renderRapport(store.suiviMensuel.find((l) => l.id === id)); }
     else { nav = "tableau-de-bord"; renderDashboard(); }
     $$("#nav a").forEach((a) => a.classList.toggle("active", a.getAttribute("href") === "#/" + nav));
     window.scrollTo(0, 0);
@@ -458,6 +480,17 @@
 
   $("#btnNewFacture").addEventListener("click", () => go("#/doc/" + newDoc("facture").id));
   $("#btnNewDevis").addEventListener("click", () => go("#/doc/" + newDoc("devis").id));
+  /* Thème : dans l'application, DG-Dev Gestion le change pour toutes ses fenêtres et le garde.
+     Ouverte seule dans un navigateur, la page le garde dans ce navigateur (data-theme sur <html>). */
+  const THEME_KEY = "dgdev_theme";
+  if (!EMBEDDED && localStorage.getItem(THEME_KEY)) document.documentElement.dataset.theme = localStorage.getItem(THEME_KEY);
+  $("#btnTheme").addEventListener("click", () => {
+    if (EMBEDDED) return void rpc("toggleTheme").catch((e) => toast("⚠ " + e.message));
+    const actuel = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    const t = actuel === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = t;
+    localStorage.setItem(THEME_KEY, t);
+  });
   if (EMBEDDED) {
     const b = $("#btnTimeTracker");
     b.hidden = false;
@@ -529,6 +562,7 @@
       const etat = v > maj ? " · seuil majoré dépassé : TVA due depuis le jour du dépassement" : v > base ? " · seuil dépassé : TVA due à partir du 1er janvier suivant" : "";
       return `<div><label>${lbl} : ${euro(v)} / ${euro(base)} (majoré ${euro(maj)})${etat}</label><div class="meter ${cls}"><span style="width:${Math.min(100, Math.max(0, p * 100)).toFixed(1)}%"></span></div></div>`;
     };
+    const alertes = aboAlertes(), restes = smRestes();
     const backupOld = store.docs.length && (!store.lastBackup || (Date.now() - new Date(store.lastBackup)) > 30 * 864e5);
 
     app.innerHTML = `
@@ -546,6 +580,10 @@
         <div class="kpi"><div class="k-lbl">À encaisser</div><div class="k-val">${euro(aEncaisser)}</div><div class="k-sub">${nbRetard ? `<span style="color:var(--danger)">${nbRetard} facture(s) en retard</span>` : "aucun retard"}</div></div>
         <div class="kpi"><div class="k-lbl">Devis en attente</div><div class="k-val">${euro(devisAttente)}</div><div class="k-sub">${nbDevis} devis envoyé(s)</div></div>
       </div>
+      ${alertes.length || restes.length ? `<div class="panel panel-abos" style="margin-bottom:18px">
+        <div class="panel-head">Abonnements à suivre</div>
+        <table class="table">${restes.map((r) => `<tr class="click" data-goabo="${r.mois}"><td><b>Suivi ${deMois(r.mois)}</b></td><td${r.mois < moisCourant() ? ` style="color:var(--warn); font-weight:600"` : ""}>${r.nb} abonnement${r.nb > 1 ? "s" : ""} à terminer</td></tr>`).join("")}${alertes.map(({ a, s }) => `<tr class="click" data-goabo><td><b>${esc((getClient(a.clientId) || {}).nom || "—")}</b><div class="sub">${esc(a.formule || "")}</div></td><td>${alerteHtml(s.alerte)}</td></tr>`).join("")}</table>
+      </div>` : ""}
       <div class="grid2">
         <div class="panel">
           <div class="panel-head">Seuils ${y} (sur l'encaissé)</div>
@@ -572,6 +610,7 @@
           <tr class="su-total"><td>Total ${y}</td><td class="r num">${euro(facture)}</td><td class="r num">${euro(encaisse)}</td></tr></tbody>
         </table>
       </div>`;
+    $$("[data-goabo]").forEach((tr) => tr.addEventListener("click", () => { smMois = tr.dataset.goabo === moisCourant() ? "" : tr.dataset.goabo; go("#/abonnements"); }));
     $("#dashYear").addEventListener("change", (ev) => { dashYear = +ev.target.value; renderDashboard(); });
     $("#dashImport").addEventListener("click", () => {
       const d = newDoc("facture"); d.lignes = []; save(true);
@@ -1189,13 +1228,28 @@
         break;
       case "emit": await emitDoc(doc); break;
       case "delete":
-        if (await ask("Supprimer ce brouillon ?", "Il sera supprimé définitivement.", { ok: "Supprimer", tone: "danger" })) { store.docs = store.docs.filter((d) => d.id !== doc.id); save(true); go("#/documents"); }
+        if (await ask("Supprimer ce brouillon ?", "Il sera supprimé définitivement.", { ok: "Supprimer", tone: "danger" })) {
+          store.docs = store.docs.filter((d) => d.id !== doc.id);
+          store.suiviMensuel.forEach((l) => { if (l.factureId === doc.id) l.factureId = ""; }); // le mois redevient « à facturer »
+          save(true); go("#/documents");
+        }
         break;
-      case "unissue":
-        if (await ask("Annuler l'émission de " + doc.numero + " ?", "N'utilisez ceci que si le document n'a pas encore été envoyé au client. Le numéro sera libéré.", { ok: "Annuler l'émission", cancel: "Garder", tone: "warn" })) {
+      case "unissue": {
+        /* Facture d'abonnement : elle part avec le rapport. Rapport envoyé = facture chez le client, son numéro ne peut plus être réutilisé. */
+        const suivi = store.suiviMensuel.filter((l) => l.factureId === doc.id), envoyee = suivi.find((l) => l.taches.rapport);
+        if (envoyee) {
+          await notify("Le rapport " + deMois(envoyee.mois) + " est coché « envoyé » : le client a sans doute déjà reçu la facture " + doc.numero + ".\n\nPour la corriger, créez un avoir puis une nouvelle facture. Si rien n'est parti, décochez d'abord « Rapport envoyé » dans le suivi du mois.", { title: "Annulation bloquée" });
+          break;
+        }
+        /* Jointe à un brouillon Gmail : le numéro libéré resterait sur une facture prête à partir. */
+        const joint = store.suiviMensuel.map((l) => Object.values(l.brouillons || {}).find((b) => b.facture === doc.id)).find(Boolean);
+        if (joint && !(await ask("Brouillon Gmail à supprimer", "La facture " + doc.numero + " est jointe à un brouillon Gmail du " + rapFrDate(joint.date) + ". S'il est déjà envoyé, gardez la facture et créez un avoir.\n\nSinon, supprimez d'abord ce brouillon dans Gmail : le client recevrait une facture qui n'existe plus.", { ok: "Brouillon supprimé, continuer", cancel: "Garder", tone: "danger" }))) break;
+        if (await ask("Annuler l'émission de " + doc.numero + " ?", (suivi.length ? "C'est la facture d'abonnement " + deMois(suivi[0].mois) + ".\n\n" : "") + "N'utilisez ceci que si le document n'a pas encore été envoyé au client. Le numéro sera libéré.", { ok: "Annuler l'émission", cancel: "Garder", tone: "warn" })) {
+          store.suiviMensuel.forEach((l) => Object.keys(l.brouillons || {}).forEach((k) => { if (l.brouillons[k].facture === doc.id) delete l.brouillons[k]; }));
           doc.statut = "brouillon"; doc.numero = ""; delete doc.client; delete doc.emetteur; delete doc.emisLe; save(true); renderEditor(doc);
         }
         break;
+      }
       case "accept": doc.statut = "accepte"; save(true); renderEditor(doc); break;
       case "refuse": doc.statut = "refuse"; save(true); renderEditor(doc); break;
       case "reopenQuote": doc.statut = "envoye"; save(true); renderEditor(doc); break;
@@ -1239,6 +1293,7 @@
     if (!doc.clientId || !getClient(doc.clientId)) errs.push("choisir un client");
     if (!doc.lignes.some((l) => l.desc.trim() && lineAmount(l) !== 0)) errs.push("ajouter au moins une ligne avec une désignation et un montant");
     if (!doc.date) errs.push("indiquer la date d'émission");
+    if (doc.type === "facture" && doc.date && doc.echeance && doc.echeance < doc.date) errs.push("choisir une échéance qui ne précède pas la date d'émission");
     if (doc.type !== "devis" && !e.siret) errs.push("renseigner votre SIRET dans les Réglages");
     if (!e.nom || !e.adresse) errs.push("renseigner votre nom et adresse dans les Réglages");
     if (errs.length) { notify("Avant d'émettre, il faut :\n• " + errs.join("\n• "), { title: "Document incomplet" }); return; }
@@ -1573,19 +1628,27 @@ ${lines}
     return e.message.startsWith("FX:") ? "Le PDF est enregistré, mais sans facture électronique Factur-X : " + e.message.slice(3) : "PDF impossible : " + e.message;
   }
 
+  /* Ouvre la plateforme agréée choisie dans les Réglages (lien web seulement). */
+  function paOuvrir(url) {
+    url = (url || "").trim();
+    if (!/^https?:\/\/\S+$/i.test(url)) return notify("Indiquez d'abord l'adresse de la plateforme, qui commence par https://");
+    if (EMBEDDED) rpc("openExternal", { url }).catch((er) => notify("Impossible d'ouvrir le lien : " + er.message));
+    else window.open(url, "_blank", "noopener");
+  }
   /* Mode intégré : DG-Dev Gestion enregistre le PDF (A4, sans en-têtes du navigateur) puis l'ouvre. */
   async function savePdf(doc) {
     const missing = doc.statut === "brouillon" ? [] : fxMissing(doc);
     if (missing.length && !(await ask("Facture électronique incomplète", "Ce PDF ne sera pas une facture électronique Factur-X, car il manque :\n• " + missing.join("\n• "), { ok: "Enregistrer un PDF simple", tone: "warn" }))) return;
     const xml = fxXmlFor(doc);
     rpc("savePdf", { title: printTitle(doc), xml })
-      .then((path) => { if (path) toast(xml ? "PDF Factur-X enregistré" : "PDF enregistré"); })
+      .then((path) => { if (path) toast(xml ? "PDF Factur-X enregistré" + (store.emetteur.paNom ? " : à déposer sur " + store.emetteur.paNom : "") : "PDF enregistré"); })
       .catch((e) => notify(pdfError(e)));
   }
 
-  function printDoc(doc) {
+  const printDoc = (doc) => imprimer(printTitle(doc));
+  function imprimer(titre) {
     const old = document.title;
-    document.title = printTitle(doc);
+    document.title = titre;
     const restore = () => { document.title = old; window.removeEventListener("afterprint", restore); };
     window.addEventListener("afterprint", restore);
     window.print();
@@ -1732,6 +1795,8 @@ ${lines}
       $("#cInvoice").addEventListener("click", () => { const d = newDoc("facture"); d.clientId = sel.id; applyClientRemise(d); save(true); go("#/doc/" + d.id); });
       $("#cDel").addEventListener("click", async () => {
         const used = store.docs.filter((d) => d.clientId === sel.id && d.statut === "brouillon").length;
+        const abos = store.abonnements.filter((a) => a.clientId === sel.id).length;
+        if (abos) { notify("Ce client a " + abos + " abonnement" + (abos > 1 ? "s" : "") + " dans le registre. À supprimer d'abord dans l'onglet Abonnements."); return; }
         if (used) { notify("Ce client est utilisé par " + used + " brouillon(s). Supprimez-les ou changez leur client d'abord."); return; }
         if (!(await ask("Supprimer « " + sel.nom + " » ?", "La fiche client sera supprimée. Les documents émis gardent ses coordonnées.", { ok: "Supprimer", tone: "danger" }))) return;
         store.clients = store.clients.filter((c) => c.id !== sel.id); save(true); go("#/clients");
@@ -1763,6 +1828,819 @@ ${lines}
       const k = ev.target.dataset.k; p[k] = k === "pu" ? num(ev.target.value) : ev.target.value; save();
     });
     $$("[data-del]").forEach((b) => b.addEventListener("click", () => { store.prestations = store.prestations.filter((p) => p.id !== b.dataset.del); save(true); renderPrestations(); }));
+  }
+
+  /* =================== Abonnements (registre) =================== */
+  /* Le tarif, les heures et le tarif de l'heure supplémentaire sont copiés de la formule à la signature :
+     modifier la grille ne change donc jamais un abonnement existant.
+     Les dates (fin de période, date limite, rappel) sont calculées par echeances.js, jamais enregistrées. */
+  const ABO_STATUTS = { actif: ["Actif", "paid"], preavis: ["Préavis reçu", "sent"], suspendu: ["Suspendu", "draft"], resilie: ["Résilié", "credited"] };
+  const ABO_PAIEMENTS = { mensuel: "Mensuel", annuel: "Annuel" };
+  const typeOfClient = (c) => (c && c.type) || "pro";
+  const aboSituation = (a) => Echeances.situation(a, typeOfClient(getClient(a.clientId)), todayISO());
+  const aboAnnuel = (tarif) => round2(num(tarif) * Echeances.MOIS_ANNUEL);
+  const ALERTE_COULEUR = { err: "var(--danger)", warn: "var(--warn)", info: "var(--muted)" };
+  const alerteHtml = (al) => al ? `<span style="color:${ALERTE_COULEUR[al.ton]}${al.action ? "; font-weight:600" : ""}">${esc(al.texte)}</span>` : `<span class="sub">—</span>`;
+  /* Abonnements qui ont une alerte : ce qui est à faire d'abord, puis par date de fin. */
+  const aboAlertes = () => store.abonnements.map((a) => ({ a, s: aboSituation(a) })).filter((x) => x.s.alerte)
+    .sort((x, y) => (y.s.alerte.action - x.s.alerte.action) || String(x.s.fin || "").localeCompare(String(y.s.fin || "")));
+
+  /* Tri des tableaux de l'écran Abonnements : colonne choisie et sens (1 croissant, -1 décroissant), pour chaque tableau.
+     Gardé tant que le logiciel est ouvert, pas enregistré. */
+  const tris = { ab: { col: "statut", sens: 1 }, sm: { col: "client", sens: 1 } };
+  const parNom = (x, y) => x.localeCompare(y, "fr", { sensitivity: "base" });
+  /* En-tête cliquable : un bouton (atteignable au clavier) et aria-sort pour les lecteurs d'écran. */
+  function thTri(t, col, libelle, attrs) {
+    const on = tris[t].col === col, sens = tris[t].sens > 0;
+    return `<th${attrs ? " " + attrs : ""} aria-sort="${on ? (sens ? "ascending" : "descending") : "none"}"><button class="th-sort${on ? " on" : ""}" type="button" data-tri="${t}:${col}" title="Trier par ${libelle.toLowerCase()}">${libelle}<span aria-hidden="true">${on ? (sens ? "▲" : "▼") : "↕"}</span></button></th>`;
+  }
+  /* cles : une fonction de comparaison par colonne. À égalité, on départage avec les clés de « ensuite », dans l'ordre. */
+  const trier = (list, t, cles, ensuite) => list.sort((x, y) => cles[tris[t].col](x, y) * tris[t].sens || ensuite.reduce((r, k) => r || cles[k](x, y), 0));
+
+  function renderAbonnements() {
+    preparerAuto();
+    const today = todayISO(), nomClient = (a) => (getClient(a.clientId) || {}).nom || "—";
+    /* Statut : ordre du cycle de vie. Formule : ordre de la grille tarifaire. Sans date de fin : toujours en bas. */
+    const statuts = Object.keys(ABO_STATUTS), rangF = (a) => { const i = store.formules.findIndex((f) => f.id === a.formuleId || (!a.formuleId && f.nom === a.formule)); return i < 0 ? store.formules.length : i; };
+    const finDe = (x) => (x.a.statut === "resilie" ? x.a.fin : x.s.fin) || "";
+    const list = trier(store.abonnements.map((a) => ({ a, s: aboSituation(a) })), "ab", {
+      client: (x, y) => parNom(nomClient(x.a), nomClient(y.a)),
+      formule: (x, y) => rangF(x.a) - rangF(y.a) || String(x.a.formule || "").localeCompare(String(y.a.formule || "")),
+      statut: (x, y) => statuts.indexOf(x.a.statut) - statuts.indexOf(y.a.statut),
+      fin: (x, y) => (!finDe(x) - !finDe(y)) * tris.ab.sens || finDe(x).localeCompare(finDe(y)), // « — » reste en bas dans les deux sens
+    }, ["client", "fin"]);
+    const comptes = store.abonnements.filter((a) => Echeances.compte(a, today));
+    const mois = round2(comptes.reduce((t, a) => t + Echeances.revenuMensuel(a), 0));
+    const actifs = store.abonnements.filter((a) => a.statut === "actif").length;
+    const preavis = comptes.length - actifs;
+    const aFaire = list.filter((x) => x.s.alerte && x.s.alerte.action).length;
+    app.innerHTML = `
+      <div class="page-head"><h2>Abonnements</h2><div class="spacer"></div><button class="btn btn-primary" id="abAdd" type="button">＋ Abonnement</button></div>
+      <div class="hint" style="margin:-8px 0 14px">Engagement de 12 mois, reconduit tacitement, avec 1 mois de préavis. Les échéances sont calculées à partir de la date de début. Pour un particulier ou une association, un rappel de reconduction est à envoyer entre 3 mois et 1 mois avant la date limite de résiliation.</div>
+      <div class="kpis">
+        <div class="kpi"><div class="k-lbl">Revenu par mois</div><div class="k-val">${euro(mois)}</div><div class="k-sub">paiements annuels ramenés au mois</div></div>
+        <div class="kpi"><div class="k-lbl">Revenu sur 12 mois</div><div class="k-val">${euro(round2(comptes.reduce((t, a) => t + Echeances.revenuMensuel(a) * 12, 0)))}</div><div class="k-sub">si rien ne change</div></div>
+        <div class="kpi"><div class="k-lbl">Abonnements actifs</div><div class="k-val">${actifs}</div><div class="k-sub">${preavis ? preavis + " en préavis" : "aucun préavis en cours"}</div></div>
+        <div class="kpi"><div class="k-lbl">À faire</div><div class="k-val">${aFaire}</div><div class="k-sub">${aFaire ? "voir la colonne Alerte" : "rien à traiter"}</div></div>
+      </div>
+      <div class="panel"><div class="table-scroll"><table class="table">
+        <thead><tr>${thTri("ab", "client", "Client")}${thTri("ab", "formule", "Formule")}${thTri("ab", "statut", "Statut")}<th class="r">Tarif</th>${thTri("ab", "fin", "Fin de période")}<th>Résiliable jusqu'au</th><th>Alerte</th></tr></thead>
+        <tbody id="abBody">${list.map(({ a, s }) => {
+          const st = ABO_STATUTS[a.statut] || ABO_STATUTS.actif, fini = a.statut === "resilie", c = getClient(a.clientId);
+          const fin = fini ? a.fin : s.fin, limite = a.statut === "actif" || a.statut === "suspendu" ? s.limite : "";
+          return `<tr class="click${fini || a.statut === "suspendu" ? " row-off" : ""}" data-abo="${a.id}">
+          <td><b>${esc(nomClient(a))}</b><div class="sub">${esc(clientTypeLabel(typeOfClient(c)))}</div><button class="btn btn-sm btn-mail" type="button" data-mail="${a.id}">Préparer un mail</button></td>
+          <td>${esc(a.formule || "—")}<div class="sub">${num(a.heures) ? esc(String(num(a.heures)).replace(".", ",")) + " h par mois" : "sans heures incluses"}</div></td>
+          <td><span class="badge ${st[1]}">${st[0]}</span>${a.statut === "suspendu" && a.suspenduLe ? `<div class="sub">depuis le ${frDate(a.suspenduLe)}</div>` : ""}</td>
+          <td class="r num">${a.paiement === "annuel" ? euro(aboAnnuel(a.tarif)) + `<div class="sub">par an</div>` : euro(num(a.tarif)) + `<div class="sub">par mois</div>`}</td>
+          <td>${fin ? frDate(fin) : "—"}</td>
+          <td>${limite ? frDate(limite) : "—"}</td>
+          <td>${alerteHtml(s.alerte)}${s.alerte && s.alerte.cle === "a-envoyer" ? `<div style="margin-top:6px"><button class="btn btn-sm" type="button" data-rappel="${a.id}" title="Note la date du jour comme date d'envoi">✓ Rappel envoyé</button></div>` : ""}</td></tr>`;
+        }).join("") || `<tr><td colspan="7" class="empty">Aucun abonnement enregistré.</td></tr>`}</tbody>
+      </table></div></div>
+      ${smHtml()}
+      ${formulesHtml()}`;
+    bindSuiviMois(); bindFormules();
+    $$("[data-tri]").forEach((b) => b.addEventListener("click", () => {
+      const [t, col] = b.dataset.tri.split(":"), top = window.scrollY;
+      tris[t] = { col, sens: tris[t].col === col ? -tris[t].sens : 1 }; // même colonne : on inverse le sens
+      renderAbonnements(); window.scrollTo(0, top);
+      $(`[data-tri="${t}:${col}"]`).focus({ preventScroll: true }); // le clavier reste sur la colonne
+    }));
+    $("#abAdd").addEventListener("click", async () => {
+      if (store.clients.length) { openAboModal(null); return; }
+      if (await ask("Créer d'abord un client ?", "Un abonnement est toujours rattaché à une fiche client, et vous n'en avez pas encore.", { ok: "Nouveau client" })) go("#/clients/nouveau");
+    });
+    $$("[data-abo]").forEach((tr) => tr.addEventListener("click", () => openAboModal(store.abonnements.find((a) => a.id === tr.dataset.abo))));
+    $$("[data-mail]").forEach((b) => b.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const a = store.abonnements.find((x) => x.id === b.dataset.mail);
+      openMailModal(a, moisCourant(), "", "registre");
+    }));
+    $$("[data-rappel]").forEach((b) => b.addEventListener("click", (ev) => {
+      ev.stopPropagation(); // sans ouvrir la fiche de l'abonnement
+      store.abonnements.find((a) => a.id === b.dataset.rappel).rappelLe = todayISO();
+      save(true); toast("✓ Rappel noté au " + frDate(todayISO())); renderAbonnements();
+    }));
+  }
+
+  /* Création (a = null) ou modification d'un abonnement. */
+  function openAboModal(a) {
+    const v = a || { clientId: "", formuleId: "", statut: "actif", tarif: "", heures: 0, heureSup: 0, paiement: "mensuel", debut: todayISO(), fin: "", site: "", moisOffert: false, rappelLe: "", notes: "" };
+    const clients = store.clients.slice().sort((x, y) => x.nom.localeCompare(y.nom));
+    const retiree = a && !store.formules.some((f) => f.id === a.formuleId);
+    const nbIn = (id, val, step) => `<input id="${id}" class="num" type="number" step="${step}" min="0" value="${esc(val)}">`;
+    const m = openModal(a ? "Modifier l'abonnement" : "Nouvel abonnement", `
+      <div class="row2">
+        <div><label for="ab_client">Client</label><select id="ab_client"><option value="">Choisir…</option>${clients.map((c) => `<option value="${c.id}" ${c.id === v.clientId ? "selected" : ""}>${esc(c.nom)}</option>`).join("")}</select></div>
+        <div><label for="ab_formule">Formule</label><select id="ab_formule">${a ? "" : `<option value="">Choisir…</option>`}${retiree ? `<option value="${esc(a.formuleId)}" selected>${esc(a.formule)} (retirée de la grille)</option>` : ""}${store.formules.map((f) => `<option value="${f.id}" ${f.id === v.formuleId ? "selected" : ""}>${esc(f.nom)}</option>`).join("")}</select></div>
+      </div>
+      <div class="hint" id="ab_infos" hidden></div>
+      <div class="row3">
+        <div><label for="ab_tarif">Tarif mensuel signé (€)</label>${nbIn("ab_tarif", v.tarif, "1")}</div>
+        <div><label for="ab_heures">Heures incluses par mois</label>${nbIn("ab_heures", v.heures, "0.25")}</div>
+        <div><label for="ab_heureSup">Tarif heure supplémentaire (€)</label>${nbIn("ab_heureSup", v.heureSup, "1")}</div>
+      </div>
+      <div class="row2">
+        <div><label for="ab_paiement">Paiement</label><select id="ab_paiement">${Object.keys(ABO_PAIEMENTS).map((k) => `<option value="${k}" ${k === v.paiement ? "selected" : ""}>${ABO_PAIEMENTS[k]}</option>`).join("")}</select><div class="hint" id="ab_annuel" hidden></div></div>
+        <div><label for="ab_debut">Date de début</label><input id="ab_debut" type="date" value="${esc(v.debut)}"></div>
+      </div>
+      <div class="row2">
+        <div><label for="ab_statut">Statut</label><select id="ab_statut">${Object.keys(ABO_STATUTS).map((k) => `<option value="${k}" ${k === v.statut ? "selected" : ""}>${ABO_STATUTS[k][0]}</option>`).join("")}</select></div>
+        <div id="ab_finBox" hidden><label for="ab_fin">Fin du contrat le</label><input id="ab_fin" type="date" value="${esc(v.fin)}"></div>
+        <div id="ab_rappelBox" hidden><label for="ab_rappel">Rappel de reconduction envoyé le</label><input id="ab_rappel" type="date" value="${esc(v.rappelLe)}"></div>
+      </div>
+      <div><label for="ab_site">Site web</label><input id="ab_site" value="${esc(v.site)}" placeholder="exemple.fr"></div>
+      <label class="check"><input type="checkbox" id="ab_offert" ${v.moisOffert ? "checked" : ""}> 1er mois offert (signé avec la création du site)</label>
+      <label class="check"><input type="checkbox" id="ab_google" ${v.google ? "checked" : ""}> Fiche Google Business et bilan trimestriel à suivre</label>
+      <div><label for="ab_notes">Notes internes</label><textarea id="ab_notes">${esc(v.notes)}</textarea></div>`,
+      `${a ? `<button class="btn btn-danger" id="abDel" type="button">Supprimer</button>${a.statut === "actif" ? `<button class="btn" id="abPause" type="button" title="Met l'abonnement en pause : plus de suivi, ni de facture à préparer">Suspendre</button>` : a.statut === "suspendu" ? `<button class="btn" id="abPause" type="button" title="L'abonnement redevient actif">Reprendre</button>` : ""}<span class="spacer"></span>` : ""}<button class="btn" data-close>Annuler</button><button class="btn btn-primary" id="abSave">Enregistrer</button>`);
+    $$("[data-close]", m).forEach((b) => b.addEventListener("click", closeModal));
+    const f = (k) => $("#ab_" + k, m);
+    const finPrevue = () => (f("debut").value ? Echeances.periode(f("debut").value, todayISO()).fin : "");
+    /* Affiche seulement les champs utiles au client, au paiement et au statut choisis. */
+    const refresh = () => {
+      const c = getClient(f("client").value), t = typeOfClient(c), st = f("statut").value, info = f("infos");
+      info.hidden = !c;
+      if (c) info.innerHTML = esc(clientTypeLabel(t)) + " · " + (c.email ? esc(c.email) : `<span style="color:var(--warn)">E-mail manquant dans la fiche client : il servira aux rapports et aux rappels.</span>`)
+        + (Echeances.rappelDu(t) ? " · rappel de reconduction obligatoire" : "");
+      const an = f("paiement").value === "annuel";
+      f("annuel").hidden = !an;
+      if (an) f("annuel").textContent = "Soit " + euro(aboAnnuel(f("tarif").value)) + " par an : 10 mois payés pour 12.";
+      const finit = st === "preavis" || st === "resilie";
+      f("finBox").hidden = !finit;
+      if (finit && !f("fin").value) f("fin").value = finPrevue();
+      f("rappelBox").hidden = finit || !c || !Echeances.rappelDu(t);
+    };
+    ["client", "paiement", "statut"].forEach((k) => f(k).addEventListener("change", refresh));
+    f("tarif").addEventListener("input", refresh);
+    f("formule").addEventListener("change", () => {
+      // Revenir à la formule d'origine rend les conditions signées, pas celles de la grille du jour.
+      const id = f("formule").value, src = a && id === a.formuleId ? a : store.formules.find((x) => x.id === id);
+      if (src) { f("tarif").value = num(src.tarif); f("heures").value = num(src.heures); f("heureSup").value = num(src.heureSup); f("google").checked = !!src.google; }
+      refresh();
+    });
+    refresh(); growAll(m);
+    f("notes").addEventListener("input", (ev) => autoGrow(ev.target));
+    if (!a) f("client").focus();
+    const enregistrer = (st, msg) => {
+      const finit = st === "preavis" || st === "resilie", fid = f("formule").value;
+      if (!f("client").value) { notify("Choisissez le client."); return; }
+      if (!fid && !retiree) { notify("Choisissez la formule."); return; }
+      if (!f("debut").value) { notify("La date de début est obligatoire : toutes les échéances en dépendent."); return; }
+      if (finit && !f("fin").value) { notify("Indiquez la date de fin du contrat."); return; }
+      if (finit && f("fin").value < f("debut").value) { notify("La fin du contrat est avant son début."); return; }
+      const src = store.formules.find((x) => x.id === fid), o = a || { id: uid() }, avant = o.statut;
+      // Le nom de la formule est lui aussi figé, sauf si on change de formule.
+      if (!a || fid !== a.formuleId) o.formule = src ? src.nom : "";
+      Object.assign(o, {
+        clientId: f("client").value, formuleId: fid, statut: st,
+        tarif: round2(num(f("tarif").value)), heures: num(f("heures").value), heureSup: round2(num(f("heureSup").value)),
+        paiement: f("paiement").value, debut: f("debut").value, fin: finit ? f("fin").value : "",
+        site: f("site").value.trim(), moisOffert: f("offert").checked, google: f("google").checked, rappelLe: f("rappel").value, notes: f("notes").value.trim()
+      });
+      // Dates de pause et de reprise : les mois passés en suspension n'ont pas de ligne de suivi.
+      if (st === "suspendu") { if (avant !== "suspendu") o.suspenduLe = todayISO(); }
+      else { if (avant === "suspendu") o.repriseLe = todayISO(); o.suspenduLe = ""; }
+      if (a) majSuivi(o); else store.abonnements.push(o);
+      save(true); closeModal(); toast(msg || "Abonnement enregistré"); renderAbonnements();
+    };
+    $("#abSave", m).addEventListener("click", () => enregistrer(f("statut").value));
+    // Raccourci du menu « Statut » : enregistre aussi les autres champs de la fiche.
+    if ($("#abPause", m)) $("#abPause", m).addEventListener("click", () => (a.statut === "actif" ? enregistrer("suspendu", "Abonnement suspendu") : enregistrer("actif", "Abonnement repris")));
+    if (a) $("#abDel", m).addEventListener("click", async () => {
+      const nb = store.suiviMensuel.filter((l) => l.abonnementId === a.id).length;
+      if (!(await ask("Supprimer l'abonnement ?", (nb ? "Son suivi mensuel (" + nb + " mois) sera supprimé aussi. " : "") + "À réserver aux erreurs de saisie. Pour un contrat terminé, choisissez plutôt le statut « Résilié » : l'historique est gardé.", { ok: "Supprimer", tone: "danger" }))) return;
+      store.abonnements = store.abonnements.filter((x) => x.id !== a.id);
+      store.suiviMensuel = store.suiviMensuel.filter((l) => l.abonnementId !== a.id);
+      save(true); closeModal(); toast("Abonnement supprimé"); renderAbonnements();
+    });
+  }
+
+  /* =================== Suivi du mois =================== */
+  /* Une ligne par abonnement et par mois. Seul ce qui est saisi est enregistré (cases, heures, disponibilité,
+     facture liée) : l'état, le montant et « facturé / payé » sont recalculés par suivi-mois.js et la facture. */
+  const SM_TACHES = { maj: "Mises à jour", sauvegardes: "Sauvegardes", surveillance: "Surveillance", google: "Fiche Google", bilan: "Bilan trimestriel", rapport: "Rapport envoyé" };
+  const SM_ETATS = { entretien: ["Entretien à faire", "issued"], google: ["Fiche Google à faire", "issued"], bilan: ["Bilan à faire", "issued"], facturer: ["À facturer", "sent"], rapport: ["Rapport à envoyer", "sent"], paiement: ["Paiement attendu", "draft"], termine: ["Terminé", "paid"] };
+  let smMois = ""; // mois affiché ; vide = mois en cours
+  const moisCourant = () => todayISO().slice(0, 7);
+  const moisLabel = (m) => MONTHS[Number(m.slice(5)) - 1].toLowerCase() + " " + m.slice(0, 4);
+  const deMois = (m) => (/^[ao]/.test(moisLabel(m)) ? "d'" : "de ") + moisLabel(m); // « d'avril », « de mai »
+  const fmtH = (h) => String(num(h)).replace(".", ",") + " h";
+  const smAbo = (l) => store.abonnements.find((a) => a.id === l.abonnementId);
+
+  function preparerMois(mois) {
+    const abos = SuiviMois.aPreparer(store.abonnements, store.suiviMensuel, mois);
+    abos.forEach((a) => store.suiviMensuel.push(SuiviMois.ligne(a, mois, uid())));
+    return abos.length;
+  }
+  /* Mois en cours et mois passés sans ouvrir l'application. Sans effet si tout est déjà prêt. */
+  function preparerAuto() {
+    const nb = SuiviMois.moisARattraper(store.suiviMensuel, moisCourant()).reduce((t, m) => t + preparerMois(m), 0);
+    if (nb) save(true);
+    return nb;
+  }
+  /* Après la modification d'un abonnement : les lignes du mois en cours et des suivants prennent les nouvelles
+     conditions tant qu'aucune facture n'y est liée ; une ligne restée vide disparaît si le contrat ne court plus. */
+  function majSuivi(a) {
+    const garde = (l) => {
+      if (l.abonnementId !== a.id || l.mois < moisCourant() || l.factureId) return true;
+      if (SuiviMois.vierge(l) && !SuiviMois.concerne(a, l.mois)) return false;
+      l.cond = SuiviMois.conditions(a);
+      return true;
+    };
+    store.suiviMensuel = store.suiviMensuel.filter(garde);
+  }
+  /* Tout ce qui se calcule pour une ligne. Une facture supprimée, en brouillon ou annulée par avoir ne compte pas comme facturée. */
+  function smCalc(l) {
+    const a = smAbo(l), doc = l.factureId ? getDoc(l.factureId) : null, st = doc ? status(doc).key : "";
+    const fact = SuiviMois.facture(a, l, store.suiviMensuel);
+    const paiement = st === "paid" ? "payee" : st === "issued" || st === "late" ? "attente" : "aucune";
+    const etat = SuiviMois.etat(l, fact.due, paiement);
+    /* creer : il faut une facture et aucune n'est valable. refaire : la précédente a été annulée par un avoir. */
+    const refaire = st === "credited";
+    return { a, doc, fact, etat, retard: etat === "paiement" && st === "late", brouillon: st === "draft", refaire, creer: fact.due && (!doc || refaire) };
+  }
+
+  /* =================== Brouillons des factures d'abonnement =================== */
+  /* Facture du client qui semble déjà couvrir ce mois sans y être reliée : même montant, datée de ce mois ou pour ce mois. */
+  function smDoublon(l, c) {
+    const prises = new Set(store.suiviMensuel.map((x) => x.factureId).filter(Boolean)), duMois = (iso) => SuiviMois.moisDe(iso) === l.mois;
+    return store.docs.find((d) => d.type === "facture" && d.clientId === c.a.clientId && !prises.has(d.id) && status(d).key !== "credited"
+      && round2(totals(d).ht - c.fact.montant) === 0 && (duMois(d.date) || duMois(d.periodeDu)));
+  }
+  /* Lignes du mois à préparer en groupe. Une facture annulée par avoir se refait une par une : ce n'est pas toujours voulu. */
+  const smACreer = (mois) => store.suiviMensuel.filter((l) => { if (l.mois !== mois || !smAbo(l)) return false; const c = smCalc(l); return c.creer && !c.refaire; });
+  /* Crée le brouillon et le relie à la ligne. Aucun numéro : il n'est attribué qu'à l'émission, dans l'éditeur.
+     Le prix signé est repris tel quel, sans la remise habituelle du client. */
+  function smCreerBrouillon(l) {
+    const a = smAbo(l), b = SuiviMois.brouillon(a, l, store.suiviMensuel);
+    const typ = { abonnement: "Abonnement", sup: "Intervention" }, connu = (t) => (sheetTypes().includes(t) ? t : lineTyp());
+    const doc = newDoc("facture");
+    doc.clientId = a.clientId; doc.objet = b.objet; doc.periodeDu = b.periodeDu; doc.periodeAu = b.periodeAu;
+    if (b.echeance) doc.echeance = b.echeance > doc.date ? b.echeance : doc.date;
+    doc.lignes = b.lignes.map((x) => ({ id: uid(), desc: x.desc, detail: x.detail, qte: x.qte, unite: x.unite, pu: x.pu, cat: lineCat(), typ: connu(typ[x.genre]) }));
+    l.factureId = doc.id;
+    save(true);
+    return doc;
+  }
+  /* Mois qui ont encore des lignes à terminer : [{ mois, nb }], du plus ancien au mois en cours. */
+  function smRestes() {
+    const par = {};
+    store.suiviMensuel.forEach((l) => { if (l.mois <= moisCourant() && smAbo(l) && smCalc(l).etat !== "termine") par[l.mois] = (par[l.mois] || 0) + 1; });
+    return Object.keys(par).sort().map((mois) => ({ mois, nb: par[mois] }));
+  }
+  const smEtatHtml = (c) => c.brouillon && c.etat === "facturer" ? `<span class="badge sent">Brouillon à émettre</span>` : c.retard ? `<span class="badge late">Paiement en retard</span>` : `<span class="badge ${SM_ETATS[c.etat][1]}">${SM_ETATS[c.etat][0]}</span>`;
+  const smSupHtml = (l) => { const h = SuiviMois.heuresSup(l); return h ? `<span style="color:var(--warn); font-weight:600">+ ${fmtH(h)} en plus</span><div>${euro(round2(h * num(l.cond.heureSup)))} sur la facture ${deMois(SuiviMois.moisFactureSup(smAbo(l), l, store.suiviMensuel))}</div>` : l.cond.heures ? "sur " + fmtH(l.cond.heures) + (l.cond.heures < 2 ? " incluse" : " incluses") : "aucune incluse"; };
+  function smFactHtml(c) {
+    const f = c.fact;
+    const lien = c.doc ? `<div class="sub"><a href="#/doc/${c.doc.id}">${c.brouillon ? "Relire et émettre le brouillon" : "Ouvrir la facture"}</a></div>${c.doc.objet ? `<div class="sub sm-objet" title="${esc(c.doc.objet)}">Objet : ${esc(c.doc.objet)}</div>` : ""}` : "";
+    if (!f.due) return `<span class="sub">${f.offert ? "1er mois offert" : "Rien à facturer"}</span>${lien}`;
+    const detail = (f.abonnement ? ["abonnement"] : []).concat(f.sup.map((s) => fmtH(s.heures) + " en plus " + deMois(s.mois)));
+    // Facture liée moins élevée que prévu : par exemple des heures en plus ajoutées après son émission.
+    const manque = c.doc ? round2(f.montant - totals(c.doc).ht) : 0;
+    return `<b>${euro(f.montant)}</b><div class="sub">${esc(detail.join(" + "))}</div>${manque > 0 ? `<div class="sub" style="color:var(--warn); font-weight:600">Il manque ${euro(manque)} sur la facture liée</div>` : ""}${lien}${c.creer ? `<button class="btn btn-sm" type="button" data-creer style="margin-top:6px">${c.refaire ? "Refaire un brouillon" : "Créer le brouillon"}</button>` : ""}`;
+  }
+  /* Factures du client à relier, les plus récentes d'abord. Sont écartées : celles déjà reliées à un autre mois du même
+     abonnement, les annulées par avoir et les déjà payées (sauf la facture reliée à ce mois, qui doit rester affichée). */
+  function smFactures(l, a) {
+    const prises = new Set(store.suiviMensuel.filter((x) => x !== l && x.abonnementId === l.abonnementId && x.factureId).map((x) => x.factureId));
+    return store.docs.filter((d) => d.type === "facture" && d.clientId === a.clientId && !prises.has(d.id) && (d.id === l.factureId || !["credited", "paid"].includes(status(d).key)))
+      .sort((x, y) => String(y.date).localeCompare(String(x.date)));
+  }
+
+  /* Liste déroulante en deux groupes : la facture au montant attendu passe devant, les autres du même client restent accessibles. */
+  function smOptions(l, c) {
+    /* L'objet, raccourci, aide à reconnaître la bonne facture ; il est entier dans la bulle de l'option. */
+    const objet = (d) => !d.objet ? "" : " · " + (d.objet.length > 45 ? d.objet.slice(0, 44).trimEnd() + "…" : d.objet);
+    const option = (d) => `<option value="${d.id}" ${d.id === l.factureId ? "selected" : ""} title="${esc(d.objet || "")}">${esc(d.numero || "Sans numéro")} · ${euro(totals(d).ttc)} · ${status(d).label} · ${frDate(d.date)}${esc(objet(d))}</option>`;
+    const groupe = (titre, docs) => docs.length ? `<optgroup label="${esc(titre)}">${docs.map(option).join("")}</optgroup>` : "";
+    const docs = smFactures(l, c.a), nom = (getClient(c.a.clientId) || {}).nom || "ce client";
+    const bon = (d) => c.fact.due && round2(totals(d).ht - c.fact.montant) === 0;
+    if (!docs.length) return `<option value="" disabled>Aucune facture pour ${esc(nom)}</option>`;
+    return groupe(nom + " : montant attendu", docs.filter(bon)) + groupe(nom + " : autres factures", docs.filter((d) => !bon(d)));
+  }
+
+  /* Mois sans ligne : dit quand il se remplira, et rappelle les heures en plus qui y seront facturées. */
+  function smVideHtml(mois) {
+    if (mois <= moisCourant()) return "Ce mois n'est pas encore préparé.";
+    const sup = round2(store.suiviMensuel.reduce((t, l) => {
+      const a = smAbo(l), h = a ? SuiviMois.heuresSup(l) : 0;
+      return h && SuiviMois.moisFactureSup(a, l, store.suiviMensuel) === mois ? t + round2(h * num(l.cond.heureSup)) : t;
+    }, 0));
+    return `<b>Les lignes ${deMois(mois)} se créeront toutes seules le 1er du mois.</b>${sup ? `<div>Heures en plus déjà prévues sur ces factures : ${euro(sup)}.</div>` : ""}<div>Pour préparer ces factures dès maintenant, cliquez sur « Préparer le mois ».</div>`;
+  }
+
+  function smHtml() {
+    const mois = smMois || moisCourant(), nom = (l) => (getClient(smAbo(l).clientId) || {}).nom || "—";
+    /* État : ordre du travail, de « Entretien à faire » à « Terminé ». Calculé une fois par ligne. */
+    const etats = Object.keys(SM_ETATS), calc = new Map();
+    const rangE = (l) => { if (!calc.has(l)) calc.set(l, smCalc(l)); return etats.indexOf(calc.get(l).etat); };
+    const lignes = trier(store.suiviMensuel.filter((l) => l.mois === mois && smAbo(l)), "sm", {
+      client: (x, y) => parNom(nom(x), nom(y)),
+      etat: (x, y) => rangE(x) - rangE(y),
+      heures: (x, y) => num(x.heures) - num(y.heures),
+    }, ["client"]);
+    const premier = store.suiviMensuel.reduce((m, l) => (l.mois < m ? l.mois : m), moisCourant());
+    const manque = SuiviMois.aPreparer(store.abonnements, store.suiviMensuel, mois).length;
+    const tache = (l, k) => `<label class="check"><input type="checkbox" data-t="${k}" ${l.taches[k] ? "checked" : ""}> ${SM_TACHES[k]}</label>`;
+    return `
+      <div class="section-sep" role="separator"></div>
+      <div class="page-head"><h2>Suivi du mois</h2><div class="spacer"></div>
+        ${manque ? `<button class="btn btn-primary" id="smPrep" type="button">Préparer le mois</button>` : ""}
+        <button class="btn btn-primary" id="smFact" type="button" hidden></button>
+        ${EMBEDDED ? `<button class="btn" id="smRap" type="button" hidden>Générer les rapports</button>
+        <button class="btn" id="smGmail" type="button" hidden>Déposer les mails dans Gmail</button>` : ""}
+        <button class="btn" id="smPrev" type="button" aria-label="Mois précédent" ${mois <= premier ? "disabled" : ""}>‹</button>
+        <b class="sm-mois" aria-live="polite">${moisLabel(mois)}</b>
+        <button class="btn" id="smNext" type="button" aria-label="Mois suivant" ${mois > moisCourant() ? "disabled" : ""}>›</button></div>
+      <div class="hint" style="margin:-8px 0 14px">Une ligne par abonnement actif ou en préavis, créée toute seule chaque mois. L'état indique la prochaine chose à faire. Les heures en plus sont à facturer le mois suivant.<span id="smResume"></span></div>
+      <div class="panel panel-suivimois"><div class="table-scroll"><table class="table fit">
+        <thead><tr>${thTri("sm", "client", "Client", 'style="width:17%"')}${thTri("sm", "etat", "État", 'style="width:150px"')}<th>Tâches</th>${thTri("sm", "heures", "Heures utilisées", 'style="width:125px"')}<th style="width:105px">Site en ligne (%)</th><th style="width:215px">Facture</th></tr></thead>
+        <tbody id="smBody">${lignes.map((l) => {
+          const c = smCalc(l), t = SuiviMois.ENTRETIEN.concat(l.cond.google ? ["google"] : [], SuiviMois.avecBilan(l) ? ["bilan"] : [], ["rapport"]);
+          return `<tr data-sm="${l.id}">
+          <td><b>${esc(nom(l))}</b><div class="sub">${esc(l.cond.formule || "—")}</div><button class="btn btn-sm btn-mail" type="button" data-smmail>Préparer un mail</button><a class="btn btn-sm btn-mail" href="#/rapport/${l.id}">Rapport du mois</a>${l.rapportPdf ? `<div class="sub">PDF créé le ${rapFrDate(l.rapportPdf.date)}</div>` : ""}${gmHtml(l)}</td>
+          <td data-etat>${smEtatHtml(c)}</td>
+          <td><div class="sm-taches">${t.map((k) => tache(l, k)).join("")}</div></td>
+          <td><input data-k="heures" class="num" type="number" step="0.25" min="0" aria-label="Heures utilisées" value="${esc(l.heures || "")}" placeholder="0"><div class="sub" data-sup>${smSupHtml(l)}</div></td>
+          <td><input data-k="dispo" class="num" type="number" step="0.01" min="0" max="100" aria-label="Site en ligne, en pourcentage du mois" title="Part du mois où le site du client a été en ligne, à relever dans Uptime Kuma" value="${esc(l.dispo)}" placeholder="99,9"></td>
+          <td><div data-due>${smFactHtml(c)}</div><select data-k="factureId" aria-label="Facture liée" ${c.fact.due || c.doc ? "" : "hidden"}><option value="">Relier une facture…</option>${smOptions(l, c)}</select></td></tr>`;
+        }).join("") || `<tr><td colspan="6" class="empty">${manque ? smVideHtml(mois) : "Aucun abonnement à suivre ce mois-ci."}</td></tr>`}</tbody>
+      </table></div></div>`;
+  }
+  function bindSuiviMois() {
+    const rester = () => { const top = window.scrollY; renderAbonnements(); window.scrollTo(0, top); };
+    const aller = (m, id) => { smMois = m === moisCourant() ? "" : m; rester(); const b = id && $("#" + id); if (b) b.focus({ preventScroll: true }); };
+    const voir = () => smMois || moisCourant();
+    /* Met à jour les seules cellules calculées : la saisie en cours et le clic suivant ne sont pas perdus. */
+    const recalc = () => {
+      $$("#smBody [data-sm]").forEach((tr) => {
+        const l = store.suiviMensuel.find((x) => x.id === tr.dataset.sm), c = smCalc(l);
+        $("[data-etat]", tr).innerHTML = smEtatHtml(c); $("[data-sup]", tr).innerHTML = smSupHtml(l); $("[data-due]", tr).innerHTML = smFactHtml(c);
+        $("select", tr).hidden = !(c.fact.due || c.doc);
+      });
+      const nb = smACreer(voir()).length;
+      $("#smFact").hidden = !nb; $("#smFact").textContent = nb > 1 ? "Créer les " + nb + " brouillons de facture" : "Créer le brouillon de facture";
+      if ($("#smRap")) { $("#smRap").hidden = !rapAFaire(voir()).length; $("#smGmail").hidden = !gmAFaire(voir()).some((l) => l.rapportPdf); }
+      const avant = smRestes().filter((r) => r.mois !== voir());
+      $("#smResume").innerHTML = avant.length ? ` <b>Reste à terminer :</b> ` + avant.map((r) => `<button class="btn btn-sm" type="button" data-smgo="${r.mois}">${moisLabel(r.mois)} (${r.nb})</button>`).join(" ") : "";
+    };
+    recalc();
+    $("#smPrev").addEventListener("click", () => aller(SuiviMois.moisPlus(voir(), -1), "smPrev"));
+    $("#smNext").addEventListener("click", () => aller(SuiviMois.moisPlus(voir(), 1), "smNext"));
+    $("#smResume").addEventListener("click", (ev) => { const b = ev.target.closest("[data-smgo]"); if (b) aller(b.dataset.smgo); });
+    if ($("#smPrep")) $("#smPrep").addEventListener("click", () => { const nb = preparerMois(voir()); save(true); toast(nb + (nb > 1 ? " lignes créées" : " ligne créée")); rester(); });
+    if ($("#smRap")) $("#smRap").addEventListener("click", () => genererRapports(voir()).catch((e) => notify(e.message)));
+    if ($("#smGmail")) $("#smGmail").addEventListener("click", async (ev) => {
+      ev.target.disabled = true;
+      try { await gmDeposerMois(voir()); } catch (e) { notify(e.message); }
+      if (document.contains(ev.target)) rester();
+    });
+    /* Tous les brouillons du mois affiché ; ceux qui ressemblent à une facture existante sont laissés de côté. */
+    $("#smFact").addEventListener("click", () => {
+      const lignes = smACreer(voir()), ecartes = [];
+      let nb = 0;
+      lignes.forEach((l) => {
+        const c = smCalc(l), dbl = smDoublon(l, c);
+        if (dbl) ecartes.push(((getClient(c.a.clientId) || {}).nom || "Client") + " : " + (dbl.numero || "brouillon du " + frDate(dbl.date)));
+        else { smCreerBrouillon(l); nb++; }
+      });
+      rester();
+      if (nb) toast(nb > 1 ? nb + " brouillons créés : à relire et à émettre un par un" : "Brouillon créé : à relire et à émettre");
+      if (ecartes.length) notify("Une facture du même montant existe déjà ce mois-ci. Aucun brouillon n'a été créé pour :\n• " + ecartes.join("\n• ") + "\n\nReliez-la dans la liste de la ligne, ou créez le brouillon depuis cette ligne.", { title: "Déjà facturé ?", tone: "info" });
+    });
+    $("#smBody").addEventListener("click", async (ev) => {
+      if (ev.target.closest("[data-smmail]")) {
+        const x = store.suiviMensuel.find((y) => y.id === ev.target.closest("[data-sm]").dataset.sm);
+        openMailModal(smAbo(x), x.mois, "", "suivi"); return;
+      }
+      const b = ev.target.closest("[data-creer]"); if (!b) return;
+      const l = store.suiviMensuel.find((x) => x.id === b.closest("[data-sm]").dataset.sm), c = smCalc(l), dbl = smDoublon(l, c);
+      if (dbl && !(await ask("Déjà facturé ?", "Une facture de ce client du même montant existe déjà : " + (dbl.numero || "brouillon") + " du " + frDate(dbl.date) + ".\n\nSi c'est la bonne, annulez et choisissez-la dans la liste de la ligne.", { ok: "Créer quand même", tone: "warn" }))) return;
+      if (!smCalc(l).creer) return;
+      go("#/doc/" + smCreerBrouillon(l).id); toast("Brouillon créé : à relire et à émettre");
+    });
+    $("#smBody").addEventListener("input", (ev) => {
+      const el = ev.target, tr = el.closest("[data-sm]"); if (!tr) return;
+      const l = store.suiviMensuel.find((x) => x.id === tr.dataset.sm);
+      if (el.dataset.t) l.taches[el.dataset.t] = el.checked;
+      else if (el.dataset.k === "heures") l.heures = Math.max(0, num(el.value));
+      else if (el.dataset.k === "dispo") l.dispo = el.value === "" ? "" : Math.min(100, Math.max(0, num(el.value)));
+      else if (el.dataset.k === "factureId") l.factureId = el.value;
+      save(); recalc();
+    });
+    // La valeur affichée redevient celle qui est enregistrée (ex. 120 % ramené à 100).
+    $("#smBody").addEventListener("change", (ev) => {
+      const k = ev.target.dataset.k; if (k !== "heures" && k !== "dispo") return;
+      const v = store.suiviMensuel.find((x) => x.id === ev.target.closest("[data-sm]").dataset.sm)[k];
+      ev.target.value = k === "heures" && !v ? "" : v;
+    });
+  }
+  /* =================== Rapport mensuel (PDF) =================== */
+  /* Les notes PageSpeed et le PDF passent par Windows (rpc) : dans un navigateur, seuls l'aperçu et l'impression marchent. */
+  const rapFrDate = (iso) => frDate(iso.slice(0, 10));
+  const rapNom = (a) => (getClient(a.clientId) || {}).nom || "";
+  /* Ligne du même abonnement trois mois plus tôt : sert à comparer le bilan trimestriel. */
+  const rapPrecedent = (l) => store.suiviMensuel.find((x) => x.abonnementId === l.abonnementId && x.mois === SuiviMois.moisPlus(l.mois, -3)) || null;
+  function rapportHTML(l) {
+    const a = smAbo(l), e = store.emetteur, r = Rapport.contenu(l, rapPrecedent(l)), s = r.scores, url = Rapport.adresse(a.site), b = r.bilan;
+    const MOTS = { bon: "Bon", moyen: "À améliorer", faible: "Faible" };
+    const note = (lbl, val, niv, pct) => `<div class="rap-note rap-${niv}"><div class="rap-val">${val}</div><div class="rap-barre"><i style="width:${pct}%"></i></div><b>${lbl}</b><span>${MOTS[niv]}</span></div>`;
+    const bloc = (titre, html) => (html ? `<section class="rap-bloc"><h3>${titre}</h3>${html}</section>` : "");
+    return `<div class="facture rapport">
+      <div class="fac-top">
+        <div class="fac-emetteur">
+          <img class="fac-logo" src="${esc(e.logo || DEFAULT_LOGO)}" alt="">
+          <div class="fac-club">${esc(e.nom || "Votre nom EI")}</div>
+          ${e.tagline ? `<div class="fac-tagline">${esc(e.tagline)}</div>` : ""}
+          <div class="meta">${esc([e.tel ? "Tél. " + e.tel : "", e.email, e.site].filter(Boolean).join("\n"))}</div>
+        </div>
+        <div class="fac-title">
+          <h2>Rapport mensuel</h2>
+          <div class="fac-num">${esc(moisLabel(l.mois).replace(/^./, (x) => x.toUpperCase()))}</div>
+          <div class="fac-client"><div class="box">
+            <div class="lbl">Client</div><div class="nom">${esc(rapNom(a) || "—")}</div>
+            <div class="adr">${esc([url ? new URL(url).hostname.replace(/^www\./, "") : a.site, l.cond.formule ? "Formule " + l.cond.formule : ""].filter(Boolean).join("\n"))}</div>
+          </div></div>
+        </div>
+      </div>
+      ${bloc("Travaux réalisés", r.travaux.length ? `<ul class="rap-liste">${r.travaux.map((t) => `<li>${t}</li>`).join("")}</ul>` : "")}
+      ${bloc("Disponibilité du site", r.dispo ? `<p>Votre site a été en ligne <b>${r.dispo}</b> du mois.</p>` : "")}
+      ${bloc("Qualité du site", s ? `<div class="rap-notes">${Rapport.NOTES.map(([k, , lbl]) => note(lbl, `${s[k]}<small>/100</small>`, Rapport.niveau(s[k]), s[k])).join("")}</div>
+        <p>Le contenu principal de la page d'accueil s'affiche en <b>${String(s.lcp).replace(".", ",")} s</b> sur mobile (${MOTS[Rapport.niveauLcp(s.lcp)].toLowerCase()} ; Google recommande 2,5 s au plus).</p>
+        <p class="rap-source">Mesuré avec Google PageSpeed Insights, version mobile, le ${rapFrDate(s.date)}. Les notes peuvent varier de quelques points d'une mesure à l'autre.</p>` : "")}
+      ${bloc("Modifications demandées", `<p>${esc(r.heures)}</p>`)}
+      ${bloc("Fiche Google", r.google ? `<p>${esc(r.google)}</p>` : "")}
+      ${bloc("Bilan du trimestre", b ? `<p>Résultats de votre fiche Google ${/^[aeiou]/.test(b.periode) ? "d'" : "de "}${esc(b.periode)}${b.compare ? ", comparés au trimestre précédent" : ""}.</p>
+        ${b.chiffres.length ? `<div class="rap-bilan">${b.chiffres.map((c) => `<div class="rap-chiffre"><div class="rap-val">${esc(c.val)}</div><b>${esc(c.lbl)}</b>${c.evol ? `<span class="${c.hausse ? "rap-hausse" : c.baisse ? "rap-baisse" : ""}">${esc(c.evol)}</span>` : ""}</div>`).join("")}</div>` : ""}
+        ${b.recommandations.length ? `<p><b>Recommandations pour le trimestre à venir</b></p><ul class="rap-reco">${b.recommandations.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}` : "")}
+      ${bloc("Commentaire", r.commentaire ? `<p class="rap-com">${esc(r.commentaire)}</p>` : "")}
+      <div class="fac-mentions">${esc([e.nom, "Entrepreneur individuel", e.siret ? "SIRET " + e.siret : "", e.site].filter(Boolean).join(" — "))}</div>
+    </div>`;
+  }
+  /* Interroge Google puis enregistre les notes dans la ligne du mois. */
+  async function rapMesurer(l) {
+    const url = Rapport.adresse(smAbo(l).site);
+    if (!url) throw new Error("L'adresse du site manque ou n'est pas valable : corrigez-la dans l'abonnement.");
+    l.scores = Object.assign(Rapport.lire(await rpc("pageSpeed", { url }), todayISO()), { url });
+    save(true);
+  }
+  /* Enregistre en PDF le rapport affiché dans #paper. La page est imprimée telle quelle : si elle a changé
+     entre-temps, le fichier n'est pas le bon et l'erreur le dit. */
+  async function rapEnregistrer(l) {
+    const paper = $("#paper"), a = smAbo(l);
+    const pris = store.suiviMensuel.filter((x) => x !== l && x.mois === l.mois && x.rapportPdf).map((x) => x.rapportPdf.chemin.split(/[\\/]/).pop().replace(/\.pdf$/i, ""));
+    await Promise.all($$("img", paper).map((i) => i.decode().catch(() => {})));
+    await new Promise((ok) => setTimeout(ok, 150));
+    const la = () => { if (!document.contains(paper)) throw new Error("Vous avez changé d'écran pendant la création du PDF. Recommencez."); };
+    la();
+    const chemin = await rpc("reportPdf", { title: Rapport.titre(l, rapNom(a), a.site, pris), month: l.mois });
+    la();
+    l.rapportPdf = { chemin, date: todayISO() };
+    save(true);
+  }
+  const rapOuvrir = (l) => rpc("openExternal", { url: l.rapportPdf.chemin }).catch((e) => notify("Impossible d'ouvrir le PDF : " + e.message));
+
+  function renderRapport(l) {
+    const a = smAbo(l), url = Rapport.adresse(a.site), nom = rapNom(a) || "client supprimé";
+    smMois = l.mois === moisCourant() ? "" : l.mois; // « ← Abonnements » revient sur le même mois
+    app.innerHTML = `
+      <div class="page-head sticky no-print">
+        <a class="btn" href="#/abonnements">← Abonnements</a>
+        <h2>Rapport ${deMois(l.mois)} — ${esc(nom)}</h2>
+        <div class="spacer"></div>
+        <button class="btn" type="button" id="rpOpen" hidden>Ouvrir le PDF</button>
+        <button class="btn btn-primary" type="button" id="rpPdf">${EMBEDDED ? "📄 Enregistrer en PDF" : "🖨 Imprimer / PDF"}</button>
+      </div>
+      <div class="wrap">
+        <div class="sidebar">
+          <div id="rpInfo"></div>
+          <div class="panel"><div class="panel-head">Qualité du site</div><div class="panel-body">
+            <div class="hint">Google charge le site comme sur un téléphone et lui donne quatre notes sur 100. La mesure prend jusqu'à une minute.</div>
+            <div id="rpScores"></div>
+            <button class="btn" type="button" id="rpMesurer" style="align-self:flex-start" ${EMBEDDED && url ? "" : "disabled"}>Mesurer le site</button>
+            ${EMBEDDED ? "" : `<div class="hint">La mesure fonctionne seulement dans DG-Dev Gestion.</div>`}
+          </div></div>
+          ${SuiviMois.avecBilan(l) ? `<div class="panel"><div class="panel-head">Bilan du trimestre</div><div class="panel-body">
+            <div class="hint">Chiffres de ${esc(Rapport.trimestre(l.mois))}, dans Google Business Profile → Performances (période des 3 derniers mois). Une case vide n'apparaît pas dans le rapport.</div>
+            <div class="row2">${Rapport.BILAN.map(([k, lbl]) => `<div><label for="rpB_${k}">${lbl}</label><input id="rpB_${k}" data-bilan="${k}" type="number" min="0" ${k === "note" ? 'max="5" step="0.1"' : 'step="1"'} value="${esc((l.bilanTrim || {})[k] ?? "")}"></div>`).join("")}</div>
+            <div><label for="rpB_reco">Recommandations (une par ligne)</label><textarea id="rpB_reco" data-bilan="recommandations" placeholder="Ajouter des photos récentes&#10;Demander un avis aux clients satisfaits">${esc((l.bilanTrim || {}).recommandations || "")}</textarea></div>
+            ${rapPrecedent(l) && rapPrecedent(l).bilanTrim ? "" : `<div class="hint">Pas de bilan saisi trois mois plus tôt : le rapport montre les chiffres sans évolution.</div>`}
+          </div></div>` : ""}
+          <div class="panel"><div class="panel-head">Commentaire</div><div class="panel-body">
+            <div><label for="rpCom">Message au client (optionnel)</label><textarea id="rpCom" placeholder="Modifications faites, conseil, remarque…">${esc(l.commentaire || "")}</textarea>
+            <div class="hint">Il apparaît dans le rapport et dans le mail « Rapport du mois ».</div></div>
+          </div></div>
+        </div>
+        <div class="paper-scroll"><div id="paper"></div></div>
+      </div>`;
+    const maj = () => {
+      const m = Rapport.manques(l, a.site), s = l.scores;
+      if (!s) m.push("le site n'est pas encore mesuré");
+      else if (s.url !== url) m.push("les notes ont été mesurées sur une autre adresse (" + s.url + ")");
+      $("#rpInfo").innerHTML = m.length ? `<div class="notice warn">Ce rapport est incomplet :<ul class="rap-manques">${m.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>Ce qui manque n'apparaît pas dans le PDF.</div>` : "";
+      $("#rpScores").innerHTML = s ? "Dernière mesure : <b>" + rapFrDate(s.date) + "</b>" : "Pas encore mesuré.";
+      $("#rpOpen").hidden = !(EMBEDDED && l.rapportPdf);
+      $("#paper").innerHTML = rapportHTML(l);
+    };
+    maj(); growAll(app);
+    $("#rpCom").addEventListener("input", (ev) => { l.commentaire = ev.target.value; autoGrow(ev.target); save(); $("#paper").innerHTML = rapportHTML(l); });
+    $$("[data-bilan]", app).forEach((el) => el.addEventListener("input", (ev) => {
+      const k = el.dataset.bilan, v = k === "recommandations" ? el.value : el.value === "" ? "" : Number(el.value);
+      l.bilanTrim = Object.assign({}, l.bilanTrim, { [k]: v });
+      if (el.tagName === "TEXTAREA") autoGrow(el);
+      save(); maj();
+    }));
+    $("#rpOpen").addEventListener("click", () => rapOuvrir(l));
+    /* Pendant une action, les boutons sont bloqués ; si l'écran a changé à la fin, on ne touche plus à rien. */
+    const agir = async (btn, texte, action) => {
+      const avant = btn.textContent, page = $("#paper"), boutons = [$("#rpPdf"), $("#rpMesurer")].map((b) => [b, b.disabled]);
+      boutons.forEach(([b]) => { b.disabled = true; }); btn.textContent = texte;
+      let err = null;
+      try { await action(); } catch (e) { err = e; }
+      if (document.contains(page)) { boutons.forEach(([b, d]) => { b.disabled = d; }); btn.textContent = avant; maj(); }
+      if (err) notify(err.message);
+      return !err;
+    };
+    $("#rpMesurer").addEventListener("click", async (ev) => { if (await agir(ev.currentTarget, "Mesure en cours…", () => rapMesurer(l))) toast("Site mesuré"); });
+    $("#rpPdf").addEventListener("click", async (ev) => {
+      if (!EMBEDDED) { imprimer(Rapport.titre(l, rapNom(a), a.site)); return; }
+      if (await agir(ev.currentTarget, "Création du PDF…", () => rapEnregistrer(l))) toast("PDF enregistré : " + l.rapportPdf.chemin, 6000);
+    });
+  }
+
+  /* « Générer les rapports » : un par un, car l'impression ne voit que ce qui est affiché. Un client incomplet est
+     laissé de côté avec la raison ; rien n'est envoyé et « Rapport envoyé » n'est pas coché. */
+  const rapAFaire = (mois) => store.suiviMensuel.filter((l) => l.mois === mois && smAbo(l) && !l.taches.rapport);
+  async function genererRapports(mois) {
+    const lignes = rapAFaire(mois), prets = [], ecartes = [], nom = (l) => rapNom(smAbo(l)) || "Client";
+    lignes.forEach((l) => { const m = Rapport.manques(l, smAbo(l).site); if (m.length) ecartes.push(nom(l) + " : " + m.join(", ")); else prets.push(l); });
+    const bilan = (faits) => {
+      if (faits) toast(faits > 1 ? faits + " rapports enregistrés" : "1 rapport enregistré");
+      if (ecartes.length) notify("Aucun rapport n'a été créé pour :\n• " + ecartes.join("\n• "), { title: "Rapports à compléter", tone: "info" });
+    };
+    if (!prets.length) { bilan(0); return; }
+    const aMesurer = (l) => !l.scores || l.scores.url !== Rapport.adresse(smAbo(l).site);
+    let mesurer = true;
+    if (mois === moisCourant() && Number(todayISO().slice(8)) < 25 && !(await ask("Le mois n'est pas terminé", "Les rapports " + deMois(mois) + " ne compteront pas ce que vous ferez d'ici la fin du mois.", { ok: "Générer quand même", tone: "warn" }))) return;
+    if (prets.some(aMesurer) && !(await rpc("backupInfo")).pageSpeed) {
+      if (!(await ask("Clé PageSpeed manquante", "Sans cette clé, le site ne peut pas être mesuré. Vous pouvez l'ajouter dans Réglages → Rapports mensuels, ou générer les rapports sans les notes du site.", { ok: "Générer sans les notes", tone: "warn" }))) return;
+      mesurer = false;
+    }
+    closeModal();
+    app.innerHTML = `<div class="page-head sticky no-print"><h2>Création des rapports</h2><div class="spacer"></div><b id="rpEtape" role="status"></b></div>
+      <div class="hint no-print" style="margin:-8px 0 14px">Restez sur cet écran jusqu'à la fin. Un site à mesurer prend jusqu'à une minute.</div>
+      <div class="paper-scroll"><div id="paper"></div></div>`;
+    const paper = $("#paper"), etape = $("#rpEtape");
+    let faits = 0;
+    for (const [i, l] of prets.entries()) {
+      try {
+        const ou = (i + 1) + " / " + prets.length + " · " + nom(l) + " · ";
+        paper.innerHTML = rapportHTML(l);
+        if (mesurer && aMesurer(l)) { etape.textContent = ou + "mesure du site…"; await rapMesurer(l); }
+        if (!document.contains(paper)) { ecartes.push("les clients suivants, car vous avez changé d'écran"); break; }
+        etape.textContent = ou + "création du PDF…";
+        paper.innerHTML = rapportHTML(l);
+        await rapEnregistrer(l); faits++;
+      } catch (e) { ecartes.push(nom(l) + " : " + e.message); }
+    }
+    if (document.contains(paper)) renderAbonnements();
+    bilan(faits);
+  }
+
+  /* =================== Mails d'abonnement : préparés ici, relus et envoyés à la main =================== */
+  const mailModele = (id) => Object.assign({}, Mails.MODELES.find((m) => m.id === id), store.mails[id] || {});
+  /* Rassemble ce dont mails.js a besoin. Le montant et la date limite viennent de la facture reliée, jamais d'un nouveau calcul. */
+  function mailCtx(a, mois) {
+    const l = store.suiviMensuel.find((x) => x.abonnementId === a.id && x.mois === mois) || SuiviMois.ligne(a, mois, "");
+    const c = getClient(a.clientId), d = l.factureId ? getDoc(l.factureId) : null, f = store.formules.find((x) => x.id === a.formuleId);
+    const etat = d ? status(d).key : "", t = d ? totals(d) : null;
+    const detaille = t && t.ht === t.ttc && !t.remise && !creditOf(d); // sinon les lignes ne tombent pas sur le total à payer
+    return {
+      a, l, lignes: store.suiviMensuel, client: c ? c.nom : "", type: typeOfClient(c), today: todayISO(),
+      franchise: store.emetteur.regime === "franchise", grille: f ? num(f.tarif) : 0,
+      factureDue: SuiviMois.facture(a, l, store.suiviMensuel).due,
+      doc: d && { id: d.id, numero: d.numero || "", etat, montant: etat === "paid" || etat === "credited" ? t.ttc : netDue(d), echeance: d.echeance,
+        lignes: (d.lignes || []).map((x) => ({ desc: x.desc, montant: detaille ? lineAmount(x) : null })) }
+    };
+  }
+  /* ---------- Brouillons Gmail ----------
+     Le logiciel dépose un brouillon, il ne sait pas envoyer (voir GmailService.cs). La ligne du mois garde une trace
+     { date, facture } par modèle : elle évite les doublons et protège la facture jointe d'une annulation. */
+  const GMAIL = "https://mail.google.com/mail/#drafts";
+  const GM_NOMS = { facture: "facture", relance: "rappel de paiement", derniere: "dernière relance", rapport: "rapport" };
+  function gmHtml(l) {
+    return Object.keys(l.brouillons || {}).filter((k) => GM_NOMS[k]).map((k) => `<div class="sub">Brouillon Gmail (${GM_NOMS[k]}) le ${rapFrDate(l.brouillons[k].date)}</div>`).join("");
+  }
+  const gmAFaire = (mois) => rapAFaire(mois).filter((l) => !(l.brouillons && l.brouillons.rapport));
+  const gmJoints = (j, ctx) => [j.rapport ? "le rapport du mois" : "", j.facture ? "la facture " + ctx.doc.numero : ""].filter(Boolean).join(" et ");
+  /* Raisons de ne pas créer le brouillon ; vide = tout est prêt. */
+  function gmManques(id, ctx, objet, message) {
+    const c = getClient(ctx.a.clientId), reste = Mails.aCompleter(objet + "\n" + message);
+    return (store.emetteur.email ? [] : ["votre e-mail manque dans Réglages → Émetteur"])
+      .concat(c && c.email ? [] : ["l'e-mail du client manque dans sa fiche"], Mails.joindre(id, ctx).manques, reste.length ? ["il reste à compléter " + reste.join(" ")] : []);
+  }
+  async function gmDeposer(id, ctx, objet, message) {
+    const j = Mails.joindre(id, ctx), e = store.emetteur, l = ctx.l, d = j.facture ? getDoc(ctx.doc.id) : null;
+    await rpc("gmailDraft", {
+      from: e.email, fromName: e.nom || "", to: getClient(ctx.a.clientId).email, subject: objet, text: message, html: Mails.html(message),
+      invoice: d && { title: printTitle(d), year: (d.date || "").slice(0, 4), issued: d.emisLe || "" },
+      report: j.rapport ? { title: l.rapportPdf.chemin.split(/[\\/]/).pop().replace(/\.pdf$/i, ""), month: l.mois } : null
+    });
+    if (!store.suiviMensuel.includes(l)) return; // mail de contrat d'un mois non suivi : rien à noter
+    l.brouillons = Object.assign({}, l.brouillons, { [id]: { date: todayISO(), facture: d ? d.id : "" } });
+    save(true);
+  }
+  const gmErreur = (e) => ({ "NOPDF:facture": "le PDF archivé de la facture est introuvable", "NOPDF:rapport": "le PDF du rapport est introuvable, générez-le à nouveau" }[e.message] || e.message);
+  async function gmPret() {
+    if ((await rpc("backupInfo")).gmail) return true;
+    if (await ask("Gmail n'est pas configuré", "Ajoutez votre compte dans Réglages → Brouillons Gmail. Il faut le faire une seule fois.", { ok: "Ouvrir les réglages", tone: "info" })) {
+      foldsOpen.add("gmail"); closeModal(); go("#/reglages");
+    }
+    return false;
+  }
+  const gmFini = async (titre, texte) => { if (await ask(titre, texte + "\n\nRelisez, ajoutez votre signature (icône stylo en bas du message), puis envoyez depuis Gmail.", { ok: "Ouvrir Gmail", cancel: "Fermer", tone: "info" })) rpc("openExternal", { url: GMAIL }); };
+  /* « Déposer les mails dans Gmail » : le mail du rapport de chaque client du mois. Au moindre doute, rien n'est créé pour ce client. */
+  async function gmDeposerMois(mois) {
+    if (!(await gmPret())) return;
+    const lignes = gmAFaire(mois), ecartes = [], mod = mailModele("rapport"), nom = (l) => rapNom(smAbo(l)) || "Client";
+    let faits = 0, avance = null; // avance : une seule notification à la fois, retirée à la fin
+    for (const [i, l] of lignes.entries()) {
+      const ctx = mailCtx(smAbo(l), mois), v = Mails.valeurs(ctx), objet = Mails.remplir(mod.objet, v).replace(/\s*\n\s*/g, " "), message = Mails.remplir(mod.message, v);
+      const pb = gmManques("rapport", ctx, objet, message).concat(Mails.alertes("rapport", ctx).map((x) => x.split(" pour ")[0]));
+      if (pb.length) { ecartes.push(nom(l) + " : " + pb.join(" ; ")); continue; }
+      if (avance) avance.remove();
+      avance = toast("Dépôt dans Gmail " + (i + 1) + " / " + lignes.length + "…", 60000);
+      try { await gmDeposer("rapport", ctx, objet, message); faits++; }
+      catch (e) {
+        ecartes.push(nom(l) + " : " + gmErreur(e));
+        if (!/^NOPDF:/.test(e.message)) { if (i < lignes.length - 1) ecartes.push("les clients suivants : non tentés"); break; } // Gmail ne répond pas : inutile d'insister
+      }
+    }
+    if (avance) avance.remove();
+    toast(faits ? (faits > 1 ? faits + " brouillons déposés dans Gmail" : "1 brouillon déposé dans Gmail") : "Aucun brouillon déposé");
+    if (ecartes.length) await notify((faits ? faits + (faits > 1 ? " brouillons déposés" : " brouillon déposé") + " dans Gmail.\n\n" : "") + "Aucun brouillon n'a été créé pour :\n• " + ecartes.join("\n• "), { title: "Mails à compléter", tone: "info" });
+    if (faits) await gmFini("Brouillons déposés", "Les mails sont dans vos brouillons Gmail, avec leurs pièces jointes. Rien n'a été envoyé.");
+  }
+  /* Copie un texte ; html ajoute la version mise en forme, reprise par Gmail (cadre de l'article L215-1). */
+  async function copier(texte, html, msg) {
+    let ok = false;
+    try {
+      if (html) await navigator.clipboard.write([new ClipboardItem({ "text/plain": new Blob([texte], { type: "text/plain" }), "text/html": new Blob([html], { type: "text/html" }) })]);
+      else await navigator.clipboard.writeText(texte);
+      ok = true;
+    } catch (err) { // presse-papiers moderne refusé : ancienne méthode
+      const onCopy = (ev) => { ev.preventDefault(); ev.clipboardData.setData("text/plain", texte); if (html) ev.clipboardData.setData("text/html", html); ok = true; };
+      document.addEventListener("copy", onCopy); document.execCommand("copy"); document.removeEventListener("copy", onCopy);
+    }
+    if (ok) toast(msg); else notify("La copie a été refusée. Sélectionnez le texte puis faites Ctrl + C.");
+  }
+  function openMailModal(a, mois, id, depuis) {
+    const connus = store.suiviMensuel.filter((l) => l.abonnementId === a.id).map((l) => l.mois).concat(mois);
+    const listeMois = Array.from(new Set(connus)).sort().reverse();
+    const c = getClient(a.clientId), groupes = Array.from(new Set(Mails.MODELES.map((m) => m.groupe)));
+    let choix = { id: id || Mails.suggerer(mailCtx(a, mois), depuis), mois }, touche = false;
+    const m = openModal("Préparer un mail — " + (c ? c.nom : "client supprimé"), `
+      <div class="row2">
+        <div><label for="ml_id">Modèle</label><select id="ml_id">${groupes.map((g) => `<optgroup label="${g}">${Mails.MODELES.filter((x) => x.groupe === g).map((x) => `<option value="${x.id}">${esc(x.nom)}${store.mails[x.id] ? " (modifié)" : ""}</option>`).join("")}</optgroup>`).join("")}</select></div>
+        <div id="ml_moisBox"><label for="ml_mois">Mois concerné</label><select id="ml_mois">${listeMois.map((x) => `<option value="${x}">${moisLabel(x)}</option>`).join("")}</select></div>
+      </div>
+      <div class="hint" id="ml_quand"></div>
+      <div class="notice warn" id="ml_alertes" role="status" hidden></div>
+      <div><label for="ml_a">Destinataire</label><div class="mail-ligne"><input id="ml_a" readonly value="${esc((c && c.email) || "")}" placeholder="E-mail manquant dans la fiche client"><button class="btn" type="button" id="mlCopA" ${c && c.email ? "" : "disabled"}>Copier l'adresse</button></div></div>
+      <div><label for="ml_objet">Objet</label><div class="mail-ligne"><input id="ml_objet"><button class="btn" type="button" id="mlCopO">Copier l'objet</button></div></div>
+      <div><label for="ml_message">Message</label><textarea id="ml_message"></textarea></div>
+      <div class="hint" id="ml_joints" role="status"></div>
+      <div class="hint">Vos retouches ne concernent que ce mail et ne sont pas enregistrées : ${EMBEDDED ? "créez le brouillon ou copiez le message" : "copiez-le"} avant de fermer. Rien n'est envoyé depuis le logiciel.</div>`,
+      `<button class="btn" id="mlModele" type="button">Modifier ce modèle</button><span class="spacer"></span><button class="btn" data-close>Fermer</button><button class="btn${EMBEDDED ? "" : " btn-primary"}" id="mlCopM" type="button">Copier le message</button>${EMBEDDED ? `<button class="btn btn-primary" id="mlGmail" type="button">Créer le brouillon Gmail</button>` : ""}`);
+    $$("#modalFoot [data-close]", m).forEach((b) => b.addEventListener("click", closeModal));
+    const f = (k) => $("#ml_" + k, m);
+    const verifier = () => {
+      const reste = Mails.aCompleter(f("objet").value + "\n" + f("message").value);
+      const pb = Mails.alertes(choix.id, mailCtx(a, choix.mois)).concat(reste.length ? ["À compléter avant l'envoi : " + reste.join(" ")] : []);
+      f("alertes").hidden = !pb.length;
+      f("alertes").innerHTML = pb.map((x) => `<div>${esc(x)}</div>`).join("");
+      if (!EMBEDDED) return;
+      const ctx = mailCtx(a, choix.mois), manques = gmManques(choix.id, ctx, f("objet").value, f("message").value), joints = gmJoints(Mails.joindre(choix.id, ctx), ctx), deja = (ctx.l.brouillons || {})[choix.id];
+      $("#mlGmail", m).disabled = !!manques.length;
+      f("joints").textContent = (manques.length ? "Brouillon Gmail impossible pour l'instant : " + manques.join(" ; ") + "." : joints ? "Joint au brouillon Gmail : " + joints + "." : "Aucune pièce jointe pour ce mail.")
+        + (deja ? " Un brouillon a déjà été créé le " + rapFrDate(deja.date) + "." : "");
+    };
+    const remplir = () => {
+      const mod = mailModele(choix.id), v = Mails.valeurs(mailCtx(a, choix.mois));
+      f("id").value = choix.id; f("mois").value = choix.mois;
+      f("moisBox").hidden = mod.groupe === "Contrat";
+      f("quand").textContent = "Quand l'envoyer : " + mod.quand;
+      f("objet").value = Mails.remplir(mod.objet, v).replace(/\s*\n\s*/g, " "); f("message").value = Mails.remplir(mod.message, v);
+      touche = false; autoGrow(f("message")); verifier();
+    };
+    const peutPerdre = async () => !touche || ask("Abandonner vos retouches ?", "Le message a été modifié et n'est pas enregistré.", { ok: "Abandonner", tone: "warn" });
+    const changer = async (ch) => { if (await peutPerdre()) choix = Object.assign({}, choix, ch); else { f("id").value = choix.id; f("mois").value = choix.mois; return; } remplir(); };
+    f("id").addEventListener("change", () => changer({ id: f("id").value }));
+    f("mois").addEventListener("change", () => changer({ mois: f("mois").value }));
+    ["objet", "message"].forEach((k) => f(k).addEventListener("input", () => { touche = true; if (k === "message") autoGrow(f(k)); verifier(); }));
+    $("#mlCopA", m).addEventListener("click", () => copier(f("a").value, "", "Adresse copiée"));
+    $("#mlCopO", m).addEventListener("click", () => copier(f("objet").value, "", "Objet copié"));
+    $("#mlCopM", m).addEventListener("click", () => { const t = f("message").value; copier(t, Mails.encadre(t) ? Mails.html(t) : "", "Message copié : collez-le dans un nouveau mail"); });
+    if (EMBEDDED) $("#mlGmail", m).addEventListener("click", async (ev) => {
+      const b = ev.currentTarget, id = choix.id, ctx = mailCtx(a, choix.mois), objet = f("objet").value.trim(), message = f("message").value.trim(), deja = (ctx.l.brouillons || {})[id];
+      if (!objet || !message) { notify("L'objet et le message sont obligatoires."); return; }
+      if (deja && !(await ask("Créer un deuxième brouillon ?", "Un brouillon de ce mail a déjà été déposé le " + rapFrDate(deja.date) + ". Supprimez l'ancien dans Gmail pour ne pas l'envoyer deux fois.", { ok: "Créer quand même", tone: "warn" }))) return;
+      b.disabled = true; b.textContent = "Dépôt en cours…";
+      try {
+        if (!(await gmPret())) return;
+        await gmDeposer(id, ctx, objet, message);
+        touche = false;
+        if (document.contains(b)) closeModal();
+        if (/^#\/abonnements/.test(location.hash)) { const top = window.scrollY; renderAbonnements(); window.scrollTo(0, top); }
+        await gmFini("Brouillon déposé", "Le mail est dans vos brouillons Gmail. Rien n'a été envoyé.");
+      } catch (e) {
+        if (e.message !== "NOPDF:facture") { notify(gmErreur(e).replace(/^./, (x) => x.toUpperCase())); return; }
+        if (await ask("PDF de la facture introuvable", "Aucun brouillon n'a été créé. La copie archivée de la facture " + ctx.doc.numero + " manque ou date d'avant son émission.\n\nLe logiciel peut la refaire : la facture s'ouvre et son PDF est archivé. Revenez ensuite créer le brouillon.", { ok: "Refaire le PDF", tone: "warn" })) {
+          closeModal(); go("#/doc/" + ctx.doc.id); archivePdf(getDoc(ctx.doc.id));
+        }
+      } finally { if (document.contains(b)) { b.textContent = "Créer le brouillon Gmail"; verifier(); } }
+    });
+    $("#mlModele", m).addEventListener("click", async () => { if (await peutPerdre()) openModeleModal(choix.id, () => openMailModal(a, choix.mois, choix.id, depuis)); });
+    remplir(); f("id").focus();
+  }
+  /* Texte du modèle, avec ses repères {…}. retour() rouvre le mail en préparation. */
+  function openModeleModal(id, retour) {
+    const origine = Mails.MODELES.find((x) => x.id === id), mod = mailModele(id);
+    const m = openModal("Modifier le modèle — " + origine.nom, `
+      <div class="hint">Ce texte servira pour tous vos clients. Les mots entre accolades sont remplacés par les données du contrat : cliquez sur l'un d'eux pour l'insérer.</div>
+      <div><label for="mo_objet">Objet</label><input id="mo_objet" value="${esc(mod.objet)}"></div>
+      <div><label for="mo_message">Message</label><textarea id="mo_message">${esc(mod.message)}</textarea></div>
+      <div class="mail-reperes">${Object.keys(Mails.REPERES).map((k) => `<button class="btn btn-sm" type="button" data-repere="{${k}}" title="${esc(Mails.REPERES[k])}">{${k}}</button>`).join("")}</div>`,
+      `${store.mails[id] ? `<button class="btn btn-danger" id="moReset" type="button">Rétablir le texte d'origine</button>` : ""}<span class="spacer"></span><button class="btn" id="moAnnuler" type="button">Annuler</button><button class="btn btn-primary" id="moSave" type="button">Enregistrer le modèle</button>`);
+    const o = $("#mo_objet", m), t = $("#mo_message", m);
+    let cible = t;
+    [o, t].forEach((el) => el.addEventListener("focus", () => { cible = el; }));
+    t.addEventListener("input", () => autoGrow(t)); autoGrow(t);
+    $$("[data-repere]", m).forEach((b) => b.addEventListener("click", () => { cible.setRangeText(b.dataset.repere, cible.selectionStart, cible.selectionEnd, "end"); cible.focus({ preventScroll: true }); autoGrow(t); }));
+    $("#moAnnuler", m).addEventListener("click", retour);
+    if ($("#moReset", m)) $("#moReset", m).addEventListener("click", async () => {
+      if (!(await ask("Rétablir le texte d'origine ?", "Votre version de ce modèle sera perdue.", { ok: "Rétablir", tone: "danger" }))) return;
+      delete store.mails[id]; save(true); toast("Texte d'origine rétabli"); retour();
+    });
+    $("#moSave", m).addEventListener("click", () => {
+      const objet = o.value.trim(), message = t.value.trim();
+      if (!objet || !message) { notify("L'objet et le message sont obligatoires."); return; }
+      const inconnus = ((objet + message).match(/\{\w+\}/g) || []).filter((r) => !(r.slice(1, -1) in Mails.REPERES));
+      if (inconnus.length) { notify("Repère inconnu : " + inconnus.join(" ") + "\n\nIl ne serait pas remplacé dans le mail."); return; }
+      // Identique à l'original : rien à garder, le modèle suivra les futures versions.
+      if (objet === origine.objet && message === origine.message) delete store.mails[id]; else store.mails[id] = { objet, message };
+      save(true); toast("✓ Modèle enregistré"); retour();
+    });
+  }
+
+  /* Au démarrage puis toutes les heures : le nouveau mois se prépare même si l'application reste ouverte. */
+  function lancerSuiviAuto() {
+    preparerAuto();
+    setInterval(() => {
+      if (!preparerAuto()) return;
+      const el = document.activeElement, saisie = el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+      if (!saisie && !$("#modalRoot").innerHTML && /^#\/abonnements/.test(location.hash)) renderAbonnements();
+    }, 36e5);
+  }
+
+  /* Grille des formules : sous les abonnements, modifiable en ligne comme les prestations. */
+  function formulesHtml() {
+    return `
+      <div class="section-sep" role="separator"></div>
+      <div class="page-head"><h2>Formules</h2><div class="spacer"></div><button class="btn btn-primary" id="fAdd" type="button">＋ Formule</button></div>
+      <div class="hint" style="margin:-8px 0 14px">Votre grille pour les nouveaux abonnements. Modifier un tarif ici ne change pas les abonnements déjà signés.</div>
+      <div class="panel panel-formules"><div class="table-scroll"><table class="table fit">
+        <thead><tr><th style="width:18%">Formule</th><th>Contenu</th><th style="width:130px" class="r">Tarif mensuel</th><th style="width:130px" class="r">Heures incluses</th><th style="width:150px" class="r">Tarif heure supplémentaire</th><th style="width:115px">Google et bilan</th><th style="width:50px"></th></tr></thead>
+        <tbody id="fBody">${store.formules.map((f) => `<tr data-f="${f.id}">
+          <td><textarea data-k="nom" rows="1" class="cell-wrap" aria-label="Formule" placeholder="Nom de la formule">${esc(f.nom)}</textarea></td>
+          <td><textarea data-k="detail" rows="1" class="cell-wrap wide" aria-label="Contenu" placeholder="Ce qui est compris">${esc(f.detail)}</textarea></td>
+          <td><input data-k="tarif" class="num" type="number" step="1" min="0" aria-label="Tarif mensuel" value="${esc(f.tarif)}"></td>
+          <td><input data-k="heures" class="num" type="number" step="0.25" min="0" aria-label="Heures incluses" value="${esc(f.heures)}"></td>
+          <td><input data-k="heureSup" class="num" type="number" step="1" min="0" aria-label="Tarif heure supplémentaire" value="${esc(f.heureSup)}"></td>
+          <td><input data-k="google" type="checkbox" aria-label="Fiche Google et bilan trimestriel" ${f.google ? "checked" : ""}></td>
+          <td><button class="icon-btn" data-fdel="${f.id}" title="Supprimer">×</button></td></tr>`).join("") || `<tr><td colspan="7" class="empty">Aucune formule.</td></tr>`}</tbody>
+      </table></div></div>`;
+  }
+  function bindFormules() {
+    const rester = () => { const top = window.scrollY; renderAbonnements(); window.scrollTo(0, top); };
+    growAll($("#fBody"));
+    $("#fAdd").addEventListener("click", () => {
+      const f = { id: uid(), nom: "", detail: "", tarif: 0, heures: 0, heureSup: HEURE_SUP, google: false };
+      store.formules.push(f); save(true); rester();
+      const el = $(`[data-f="${f.id}"] [data-k="nom"]`); if (el) el.focus();
+    });
+    $("#fBody").addEventListener("input", (ev) => {
+      const tr = ev.target.closest("[data-f]"), k = ev.target.dataset.k; if (!tr || !k) return;
+      store.formules.find((x) => x.id === tr.dataset.f)[k] = k === "google" ? ev.target.checked : k === "nom" || k === "detail" ? ev.target.value : num(ev.target.value);
+      save();
+    });
+    $$("[data-fdel]").forEach((b) => b.addEventListener("click", async () => {
+      const f = store.formules.find((x) => x.id === b.dataset.fdel);
+      if (!(await ask("Supprimer la formule ?", (f.nom || "Cette formule") + " sera retirée de la grille. Les abonnements déjà signés ne changent pas.", { ok: "Supprimer" }))) return;
+      store.formules = store.formules.filter((x) => x.id !== f.id); save(true); rester();
+    }));
   }
 
   /* =================== Registre des achats =================== */
@@ -1999,6 +2877,7 @@ ${lines}
       <div class="page-head sticky"><h2>Réglages</h2>
         <button class="btn btn-sm" id="s_foldAll" type="button"></button>
         <button class="btn btn-sm" id="s_manual" type="button" title="Toutes les fonctionnalités du logiciel expliquées pas à pas">📖 Manuel d'utilisation</button>
+        <span class="app-version" id="s_version" title="Version de DG-Dev Gestion installée sur ce PC"></span>
         <div class="spacer"></div><span class="dirty-flag" id="s_dirty"></span>
         <button class="btn" id="s_cancel" type="button">Annuler</button>
         <button class="btn btn-primary" id="s_save" type="button" title="Ctrl+S">💾 Enregistrer</button></div>
@@ -2017,6 +2896,14 @@ ${lines}
           <details class="panel fold" data-fold="banque" ${foldsOpen.has("banque") ? "open" : ""}><summary class="panel-head">Coordonnées bancaires<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
             ${f("iban", "IBAN", e.iban)}
             <div class="row2">${f("bic", "BIC", e.bic)}${f("banque", "Banque", e.banque)}</div>
+          </div></details>
+          <details class="panel fold" data-fold="gmail" ${foldsOpen.has("gmail") ? "open" : ""}><summary class="panel-head">Brouillons Gmail<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
+            ${EMBEDDED ? `
+            <div class="hint">Les mails d'abonnement sont déposés dans vos brouillons Gmail avec leurs PDF. Le logiciel ne peut rien envoyer. Expéditeur : <b>${esc(e.email || "e-mail à remplir dans Émetteur")}</b> ; cette adresse doit figurer dans Gmail sous « Envoyer des e-mails en tant que ».</div>
+            <div><label for="s_gmUser">Adresse du compte Gmail</label><input id="s_gmUser" type="email" autocomplete="off" spellcheck="false" placeholder="prenom.nom@gmail.com"></div>
+            <div><label for="s_gmPass">Mot de passe d'application</label><div class="mail-ligne"><input id="s_gmPass" type="password" autocomplete="off" spellcheck="false" placeholder="16 lettres données par Google"><button class="btn" id="s_gmSave" type="button">Vérifier et enregistrer</button><button class="btn" id="s_gmDel" type="button" hidden>Retirer</button></div>
+            <div class="hint"><b id="s_gmInfo" role="status">…</b> Ce n'est pas votre mot de passe habituel : Google en crée un réservé à ce logiciel, la marche à suivre est dans le manuel. Windows le chiffre pour votre compte ; il n'est jamais réaffiché ni exporté.</div></div>` : `
+            <div class="hint">Le dépôt de brouillons fonctionne seulement dans DG-Dev Gestion.</div>`}
           </div></details>
         </div>
         <div style="display:flex; flex-direction:column; gap:18px">
@@ -2043,11 +2930,25 @@ ${lines}
             ${f("venteCats", "Catégories comptées comme ventes de marchandises", e.venteCats || "", { area: true, ph: "Vente de matériel", hint: "Une par ligne, parmi les catégories du suivi financier (choisies sur chaque ligne de facture). Les autres catégories comptent comme services." })}
             <div class="hint">Valeurs indicatives (2026) : vérifiez les montants en vigueur sur urssaf.fr.</div>
           </div></details>
+          <details class="panel fold" data-fold="pa" ${foldsOpen.has("pa") ? "open" : ""}><summary class="panel-head">Facture électronique<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
+            <div class="hint">Les factures émises pour des clients professionnels sont créées au format <b>Factur-X</b> (bouton PDF). Vous les déposez vous-même sur votre plateforme agréée : la numérotation reste celle de ce logiciel.</div>
+            <div class="row2">${f("paNom", "Plateforme agréée", e.paNom || "", { ph: "Nom de la plateforme choisie" })}
+              <div><label for="s_paUrl">Adresse de la plateforme</label><div class="mail-ligne"><input id="s_paUrl" data-s="paUrl" type="url" spellcheck="false" placeholder="https://…" value="${esc(e.paUrl || "")}"><button class="btn" id="s_paOpen" type="button">Ouvrir</button></div></div></div>
+            <div class="hint">À remplir une fois la plateforme choisie. Depuis le 1er septembre 2026, vous devez pouvoir y recevoir les factures de vos fournisseurs ; l'émission devient obligatoire le 1er septembre 2027.</div>
+          </div></details>
+          <details class="panel fold" data-fold="rapports" ${foldsOpen.has("rapports") ? "open" : ""}><summary class="panel-head">Rapports mensuels<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
+            ${EMBEDDED ? `
+            <div><label for="s_psKey">Clé Google PageSpeed</label><div class="mail-ligne"><input id="s_psKey" type="password" autocomplete="off" spellcheck="false"><button class="btn" id="s_psSave" type="button">Enregistrer la clé</button><button class="btn" id="s_psDel" type="button" hidden>Retirer</button></div>
+            <div class="hint"><b id="s_psInfo">…</b> Elle sert à mesurer les sites de vos clients et se crée gratuitement dans Google Cloud : la marche à suivre est dans le manuel. Windows la chiffre pour votre compte ; elle n'est jamais réaffichée ni exportée.</div></div>` : `
+            <div class="hint">La mesure des sites et le classement des rapports fonctionnent seulement dans DG-Dev Gestion.</div>`}
+          </div></details>
           <details class="panel fold" data-fold="sauvegarde" ${foldsOpen.has("sauvegarde") ? "open" : ""}><summary class="panel-head">Sauvegarde &amp; archives<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
             ${EMBEDDED ? `
             <div class="hint">Clients, devis, factures et avoirs sont enregistrés dans la base de DG-Dev Gestion, avec le suivi du temps. Une copie de cette base est faite <b>automatiquement chaque jour</b> au démarrage (30 dernières gardées) et chaque document émis est <b>archivé en PDF</b>. Par défaut dans <code>Documents\\DG-Dev Gestion</code> ; un nouveau dossier (clé USB, dossier synchronisé OneDrive / Google Drive…) s'applique tout de suite, les fichiers déjà faits restent où ils sont.</div>
             <div class="folder-line"><div><label>Dossier des sauvegardes</label><code id="s_bkDir">…</code></div><button class="btn btn-sm" id="s_bkPick" type="button">Changer…</button><button class="btn btn-sm" id="s_bkDef" type="button">Par défaut</button></div>
-            <div class="folder-line"><div><label>Dossier des archives PDF</label><code id="s_arDir">…</code></div><button class="btn btn-sm" id="s_arPick" type="button">Changer…</button><button class="btn btn-sm" id="s_arDef" type="button">Par défaut</button></div>
+            <div class="folder-line"><div><label>Dossier des archives Devis, Factures et Avoirs</label><code id="s_arDir">…</code></div><button class="btn btn-sm" id="s_arPick" type="button">Changer…</button><button class="btn btn-sm" id="s_arDef" type="button">Par défaut</button></div>
+            <div class="folder-line"><div><label>Dossier des rapports mensuels</label><code id="s_raDir">…</code></div><button class="btn btn-sm" id="s_raPick" type="button">Changer…</button><button class="btn btn-sm" id="s_raDef" type="button">Par défaut</button></div>
+            <div class="hint">Rapports mensuels des abonnements : un sous-dossier est créé par mois. Pour retrouver les rapports dans Google Drive, installez Google Drive pour ordinateur, puis choisissez ici un dossier de votre Drive.</div>
             <div class="hint" id="s_bkInfo">…</div>
             <div style="display:flex; gap:8px; flex-wrap:wrap">
               <button class="btn btn-primary" id="s_bkNow" type="button">💾 Sauvegarder maintenant</button>
@@ -2062,7 +2963,7 @@ ${lines}
               <label class="btn" style="margin:0; color:var(--ink)">⬆ Restaurer un export…<input type="file" id="s_import" accept=".json,application/json" hidden></label>
             </div>
             <div class="reset-zone">
-              <div><b>Repartir à zéro</b><div class="hint">Efface les factures, devis, avoirs, achats, charges et le suivi financier (par exemple après vos essais). Vos réglages sont gardés. Une sauvegarde est faite juste avant.</div></div>
+              <div><b>Repartir à zéro</b><div class="hint">Efface les factures, devis, avoirs, achats, charges, abonnements et le suivi financier (par exemple après vos essais). Vos réglages sont gardés. Une sauvegarde est faite juste avant.</div></div>
               <button class="btn btn-danger" id="s_reset" type="button">Repartir à zéro…</button>
             </div>
           </div></details>
@@ -2095,6 +2996,9 @@ ${lines}
       growAll(x); foldUI();
     }));
     $("#s_manual").addEventListener("click", openManual);
+    // La version vient de l'exe (C#) : rien à afficher dans la version navigateur.
+    if (EMBEDDED) rpc("appVersion").then((v) => { const el = $("#s_version"); if (el && v) el.textContent = "Version " + v; }).catch(() => {});
+    $("#s_paOpen").addEventListener("click", () => paOuvrir(e.paUrl));
     $("#s_foldAll").addEventListener("click", () => { const all = $$("details.fold", root), open = !all.every((x) => x.open); all.forEach((x) => { x.open = open; }); });
     $("#s_save").addEventListener("click", () => { commitSettings(); dirtyUI(); toast("Réglages enregistrés"); });
     $("#s_cancel").addEventListener("click", () => { setDraft = null; renderSettings(); toast("Modifications annulées"); });
@@ -2110,10 +3014,40 @@ ${lines}
         .catch((err) => notify("Export impossible : " + err.message));
     });
     if (EMBEDDED) {
+      const cleUI = (oui) => {
+        $("#s_psInfo").textContent = oui ? "✓ Clé enregistrée." : "Aucune clé enregistrée.";
+        $("#s_psKey").placeholder = oui ? "Coller une nouvelle clé pour la remplacer" : "Coller la clé ici";
+        $("#s_psDel").hidden = !oui;
+      };
+      const cle = (key) => rpc("pageSpeedKey", { key }).then((oui) => { $("#s_psKey").value = ""; cleUI(oui); toast(oui ? "Clé enregistrée" : "Clé retirée"); }).catch((err) => notify(err.message));
+      const cleSaisie = () => { const v = $("#s_psKey").value.trim(); if (v) cle(v); else $("#s_psKey").focus(); };
+      $("#s_psSave").addEventListener("click", cleSaisie);
+      $("#s_psKey").addEventListener("keydown", (ev) => { if (ev.key === "Enter") cleSaisie(); });
+      $("#s_psDel").addEventListener("click", async () => { if (await ask("Retirer la clé PageSpeed ?", "Les sites ne pourront plus être mesurés tant que vous n'en aurez pas saisi une autre.", { ok: "Retirer" })) cle(""); });
+      const gmUI = (user) => {
+        $("#s_gmInfo").textContent = user ? "✓ Relié à " + user + "." : "Aucun compte relié.";
+        if (user) $("#s_gmUser").value = user;
+        $("#s_gmDel").hidden = !user;
+      };
+      const gmSave = async () => {
+        const b = $("#s_gmSave"), user = $("#s_gmUser").value.trim(), password = $("#s_gmPass").value;
+        if (!user || !password.trim()) { $(user ? "#s_gmPass" : "#s_gmUser").focus(); return; }
+        b.disabled = true; b.textContent = "Vérification…";
+        try { const u = await rpc("gmailAccount", { user, password }); if (document.contains(b)) { $("#s_gmPass").value = ""; gmUI(u); } toast("Compte Gmail relié"); }
+        catch (err) { notify(err.message); }
+        b.disabled = false; b.textContent = "Vérifier et enregistrer";
+      };
+      $("#s_gmSave").addEventListener("click", gmSave);
+      $("#s_gmPass").addEventListener("keydown", (ev) => { if (ev.key === "Enter") gmSave(); });
+      $("#s_gmDel").addEventListener("click", async () => {
+        if (!(await ask("Retirer le compte Gmail ?", "Le mot de passe d'application est effacé de ce logiciel. Pour le désactiver complètement, supprimez-le aussi dans votre compte Google.", { ok: "Retirer" }))) return;
+        rpc("gmailAccount", {}).then(() => { gmUI(null); $("#s_gmUser").value = ""; toast("Compte retiré"); }).catch((err) => notify(err.message));
+      });
       const info = () => rpc("backupInfo").then((b) => {
         $("#s_bkInfo").innerHTML = "Dernière sauvegarde de la base : <b>" + (b.last ? frDate(b.last.slice(0, 10)) + " à " + b.last.slice(11, 16) : "aucune") + "</b>";
         $("#s_bkDir").textContent = b.backupDir; $("#s_arDir").textContent = b.archiveDir;
         $("#s_bkDef").disabled = !!b.backupDefault; $("#s_arDef").disabled = !!b.archiveDefault;
+        $("#s_raDir").textContent = b.reportDir; $("#s_raDef").disabled = !!b.reportDefault; cleUI(b.pageSpeed); gmUI(b.gmail);
       }).catch(() => { $("#s_bkInfo").textContent = ""; });
       info();
       $("#s_bkNow").addEventListener("click", () => { save(true); rpc("backupNow").then(() => { toast("Base sauvegardée"); info(); }).catch((err) => notify("Sauvegarde impossible : " + err.message)); });
@@ -2121,10 +3055,12 @@ ${lines}
       $("#s_arOpen").addEventListener("click", () => rpc("openFolder", { kind: "archives" }));
       const pick = (kind, reset) => rpc(reset ? "resetFolder" : "chooseFolder", { kind }).then((dir) => {
         if (!dir) return;
-        toast((kind === "archives" ? "Archives PDF" : "Sauvegardes") + " : " + dir); info();
+        toast(({ archives: "Archives PDF", rapports: "Rapports" }[kind] || "Sauvegardes") + " : " + dir); info();
       }).catch((err) => notify("Dossier impossible à utiliser : " + err.message));
       $("#s_bkPick").addEventListener("click", () => pick("backups"));
       $("#s_arPick").addEventListener("click", () => pick("archives"));
+      $("#s_raPick").addEventListener("click", () => pick("rapports"));
+      $("#s_raDef").addEventListener("click", () => pick("rapports", true));
       $("#s_bkDef").addEventListener("click", () => pick("backups", true));
       $("#s_arDef").addEventListener("click", () => pick("archives", true));
     }
@@ -2182,12 +3118,12 @@ ${lines}
     const n = (k) => store.docs.filter((d) => d.type === k).length;
     const plural = (c, w) => c + " " + w + (c > 1 ? "s" : "");
     const emis = store.docs.filter((d) => d.statut !== "brouillon").length;
-    const lines = [plural(n("facture"), "facture"), n("devis") + " devis", plural(n("avoir"), "avoir"), plural(store.achats.length, "achat"), plural(store.charges.length, "charge")];
+    const lines = [plural(n("facture"), "facture"), n("devis") + " devis", plural(n("avoir"), "avoir"), plural(store.achats.length, "achat"), plural(store.charges.length, "charge"), plural(store.abonnements.length, "abonnement")];
     const back = openModal("Repartir à zéro", `
       <p style="margin-top:0">Seront effacés : <b>${lines.join(", ")}</b>, ainsi que le suivi financier (virements, réserve, soldes de départ).</p>
       ${emis ? `<div class="notice warn" style="margin-bottom:12px">${plural(emis, "document")} émis seront effacés. À faire seulement s'il s'agit d'essais : une fois votre activité lancée, une facture émise doit être conservée.</div>` : ""}
       <label class="check"><input type="checkbox" id="rzClients" checked> Garder les clients (${store.clients.length})</label>
-      <label class="check"><input type="checkbox" id="rzPrest" checked> Garder le catalogue de prestations (${store.prestations.length})</label>
+      <label class="check"><input type="checkbox" id="rzPrest" checked> Garder le catalogue de prestations (${store.prestations.length}) et les formules d'abonnement (${store.formules.length})</label>
       <div class="hint" style="margin-top:10px">Conservés : coordonnées de l'émetteur, banque, taux, plafonds et autres réglages. Les heures du suivi du temps ne sont pas touchées : celles qui avaient été facturées redeviennent « à facturer ».</div>
       <label style="margin-top:14px; display:block">Pour confirmer, tapez <b>EFFACER</b></label>
       <input id="rzConfirm" autocomplete="off" placeholder="EFFACER">`,
@@ -2208,9 +3144,9 @@ ${lines}
       } catch (err) {
         closeModal(); notify("Sauvegarde impossible : " + err.message + "\n\nRien n'a été effacé."); return;
       }
-      store.docs = []; store.achats = []; store.charges = []; store.suivi = {}; store.sheetQueue = [];
+      store.docs = []; store.achats = []; store.charges = []; store.abonnements = []; store.suiviMensuel = []; store.suivi = {}; store.sheetQueue = [];
       if (!keepClients) store.clients = [];
-      if (!keepPrest) store.prestations = [];
+      if (!keepPrest) { store.prestations = []; store.formules = []; }
       store.lastBackup = new Date().toISOString();
       save(true); closeModal();
       toast("Données effacées : vous repartez à zéro");
@@ -2502,6 +3438,7 @@ ${lines}
         return loadTTFromHost().then(firstRunFromTT).catch(() => null).then(() => save(true));
       })
       .then(() => {
+        lancerSuiviAuto();
         route();
         queued.forEach(billProject);
         queued = [];
@@ -2509,5 +3446,5 @@ ${lines}
       .catch((e) => {
         app.innerHTML = `<div class="notice err">Impossible de lire les données de facturation : ${esc(e.message)}</div>`;
       });
-  } else { route(); }
+  } else { lancerSuiviAuto(); route(); }
 })();

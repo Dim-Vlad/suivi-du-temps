@@ -42,6 +42,20 @@
     color-scheme:dark;
   }
 }
+/* Thème choisi avec le bouton 🌓 quand la page est ouverte seule dans un navigateur. */
+:root[data-theme="dark"]{
+    --ink:#e8eaf2; --muted:#a0a6b8; --line:#2d3142;
+    --bg:#13141f; --panel:#1b1d2b; --field:#151724;
+    --accent:#3fbfa6; --accent-dark:#2fa58e; --accent-soft:#1c3330;
+    --danger:#e07070; --warn:#e0a640; --ok:#3fbfa6;
+    --scroll:#363a4e; --scroll-hover:#4a4f68;
+    --c-teal:#3fbfa6; --c-sky:#6ea8f5; --c-sun:#f2c14e; --c-coral:#f48a6c; --c-violet:#a98cf5; --c-pink:#f07fb2;
+    --on-accent:#0c1f1b;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.6);
+    --shadow-hover:0 2px 4px rgba(0,0,0,.35),0 16px 34px -14px rgba(0,0,0,.7);
+    --glow-a:rgba(63,191,166,.13); --glow-b:rgba(169,140,245,.11); --glow-c:rgba(242,193,78,.06);
+    color-scheme:dark;
+  }
 *{box-sizing:border-box}
 html,body{margin:0}
 body{font-family:var(--sans); color:var(--ink); background:var(--bg); font-size:14px; line-height:1.5}
@@ -92,6 +106,7 @@ a{color:var(--accent)}
 .page{padding:22px max(16px,env(safe-area-inset-left)) 60px max(16px,env(safe-area-inset-right)); max-width:1680px; margin:0 auto}
 .page-head{display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:16px}
 .page-head h2{margin:0; font-size:20px}
+.app-version{font-size:12px; color:var(--muted)}
 /* Bandeau d'actions fixe sous la barre d'outils (éditeur, réglages) */
 .page-head.sticky{
   position:sticky; top:var(--tb-h, 0px); z-index:15; background:var(--bg);
@@ -182,6 +197,12 @@ textarea{resize:vertical; min-height:44px; overflow:hidden}
 .table td{padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:middle}
 .table tr:last-child td{border-bottom:0}
 .table th.r,.table td.r{text-align:right}
+/* En-tête cliquable pour trier : garde le style de l'en-tête, la colonne triée prend la couleur d'accent. */
+.th-sort{all:unset; cursor:pointer; display:inline-flex; align-items:center; gap:5px; border-radius:4px}
+.th-sort span{opacity:.45; font-size:9px}
+.th-sort:hover, .th-sort.on{color:var(--hc, var(--accent))}
+.th-sort.on span{opacity:1}
+.th-sort:focus-visible{outline:2px solid var(--accent); outline-offset:3px}
 .table td.num{font-variant-numeric:tabular-nums; white-space:nowrap}
 .table tr.click{cursor:pointer}
 .table tr.click:hover td{background:var(--field)}
@@ -199,6 +220,7 @@ textarea{resize:vertical; min-height:44px; overflow:hidden}
 .badge.sent{color:#7a4bb0}
 .badge.credited{color:var(--muted)}
 @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .badge.issued{color:#8aa6f0} :root:not([data-theme="light"]) .badge.sent{color:#c09ae8} }
+:root[data-theme="dark"] .badge.issued{color:#8aa6f0} :root[data-theme="dark"] .badge.sent{color:#c09ae8}
 
 /* ====== Tableau de bord ====== */
 .kpis{display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:14px; margin-bottom:18px}
@@ -267,9 +289,22 @@ body{
 /* Barre d'outils : verre dépoli + ombre douce */
 .toolbar{background:color-mix(in srgb, var(--panel) 82%, transparent); backdrop-filter:blur(12px) saturate(1.4);
   border-bottom:1px solid color-mix(in srgb, var(--line) 60%, transparent); box-shadow:0 6px 20px -14px rgba(29,31,59,.35)}
-.nav a{border-radius:999px; padding:7px 14px; transition:background .15s, color .15s}
-.nav a:hover{background:var(--accent-soft); color:var(--accent)}
-.nav a.active{color:var(--on-accent); background:linear-gradient(135deg, var(--c-teal), color-mix(in srgb, var(--c-teal) 70%, var(--c-sky))); box-shadow:0 4px 12px -4px color-mix(in srgb, var(--c-teal) 60%, transparent)}
+/* Menu : une couleur par section (--nc, donnée dans index.html) pour la pastille, le survol et l'onglet ouvert.
+   Texte en --ink sur un fond teinté : lisible dans les deux thèmes, quelle que soit la couleur. */
+.nav a{--nc:var(--accent); position:relative; display:inline-flex; align-items:center; gap:6px;
+  border-radius:999px; padding:7px 11px 7px 10px; transition:background .15s, color .15s, box-shadow .15s}
+.nav a::before{content:""; width:8px; height:8px; border-radius:50%; background:var(--nc); flex:none}
+.nav a:hover{background:color-mix(in srgb, var(--nc) 14%, transparent); color:var(--ink)}
+.nav a.active{color:var(--ink); background:color-mix(in srgb, var(--nc) 24%, var(--panel)); box-shadow:inset 0 0 0 1.5px var(--nc)}
+/* Bulle au survol : à quoi sert la section. Apparaît après un court délai, pour ne pas clignoter en traversant le menu. */
+.nav a[data-tip]::after{content:attr(data-tip); position:absolute; top:calc(100% + 8px); left:50%; z-index:30;
+  transform:translate(-50%,-4px); white-space:nowrap; pointer-events:none; opacity:0;
+  background:var(--ink); color:var(--panel); font-size:12px; font-weight:500; padding:6px 10px; border-radius:8px;
+  box-shadow:var(--shadow); transition:opacity .12s, transform .12s; transition-delay:0s}
+.nav a[data-tip]:hover::after,.nav a[data-tip]:focus-visible::after{opacity:1; transform:translate(-50%,0); transition-delay:.35s}
+/* Fenêtre moins large que le menu complet : le nom de l'application (déjà dans la barre de titre) se replie,
+   l'icône reste, et le menu tient sur une ligne. Le nom reste lu par les lecteurs d'écran. */
+@media (max-width:1600px){ .toolbar .app-name{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap} }
 
 /* Titres de page : petite barre d'accent à gauche */
 .page-head h2{display:flex; align-items:center; gap:10px; color:var(--ink); font-size:22px; font-weight:800; letter-spacing:-.2px}
@@ -412,6 +447,36 @@ table.fac-lignes .detail.l-remise{color:var(--p-accent); font-weight:600}
 .fac-mentions{margin-top:20px; padding-top:10px; border-top:1px solid #eceef3; color:#7b8197; font-size:10px; white-space:pre-line; line-height:1.45}
 .empty-note{color:#9aa0b3; font-style:italic}
 
+/* Rapport mensuel : même papier que la facture, aux couleurs DG-Dev */
+.facture.rapport{color:#1b1f3b; --p-accent:#6a2c91; --p-ok:#1f9e89}
+.rap-bloc{margin-top:18px}
+.rap-bloc h3{margin:0 0 7px; padding-left:9px; border-left:4px solid var(--p-ok); font-size:14px; font-weight:800; line-height:1.3}
+.rap-bloc p{margin:0 0 6px}
+.rap-com{white-space:pre-line}
+.rap-source{color:#4a5068; font-size:11px}
+.rap-liste{margin:0; padding:0; list-style:none; columns:2}
+.rap-liste li{padding:2px 0; break-inside:avoid}
+.rap-liste li::before{content:"✓"; color:#17806e; font-weight:800; margin-right:7px}
+.rap-notes{display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; margin-bottom:10px}
+.rap-note{border:1px solid #e3e5ec; border-radius:8px; background:#fafbfc; padding:10px 12px; font-size:11.5px; --n:#17806e; --nb:var(--p-ok)}
+.rap-moyen{--n:#a1550a; --nb:#e08a1e}
+.rap-faible{--n:#b3261e; --nb:#d64545}
+.rap-val{font-size:24px; font-weight:800; line-height:1.1; color:var(--n)}
+.rap-val small{font-size:11px; font-weight:600; color:#4a5068}
+.rap-barre{height:5px; border-radius:3px; background:#e3e5ec; margin:7px 0; overflow:hidden}
+.rap-barre i{display:block; height:100%; background:var(--nb)}
+.rap-note b,.rap-note span{display:block}
+.rap-note span{color:var(--n); font-weight:600}
+.rap-bilan{display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; margin:8px 0 10px}
+.rap-chiffre{border:1px solid #e3e5ec; border-radius:8px; background:#fafbfc; padding:9px 12px; font-size:11.5px; --n:#2b3a67}
+.rap-chiffre b,.rap-chiffre span{display:block}
+.rap-chiffre span{color:#4a5068; font-weight:600}
+.rap-chiffre .rap-hausse{color:#17806e}
+.rap-chiffre .rap-baisse{color:#b3261e}
+.rap-reco{margin:0; padding-left:18px}
+.rap-reco li{padding:2px 0}
+.rap-manques{margin:6px 0; padding-left:18px}
+
 /* ====== Impression : seul le document sort ====== */
 @media print{
   /* Marges de page (répétées sur chaque page) et numérotation « Page X / Y » en bas à droite.
@@ -427,7 +492,8 @@ table.fac-lignes .detail.l-remise{color:var(--p-accent); font-weight:600}
   .fac-paiement{margin-top:16px}
   .fac-mentions{margin-top:14px}
   /* Une facture longue passe sur 2 pages par blocs entiers : jamais de pied de page ou de total coupé. */
-  .fac-top,.fac-totaux,.fac-paiement,.fac-mentions,.fac-signature,table.fac-lignes tr{break-inside:avoid}
+  .fac-top,.fac-totaux,.fac-paiement,.fac-mentions,.fac-signature,table.fac-lignes tr,.rap-notes,.rap-bilan{break-inside:avoid}
+  .rap-bloc h3{break-after:avoid}
   table.fac-lignes thead{display:table-header-group}
 }
 
@@ -458,6 +524,26 @@ table.fac-lignes .detail.l-remise{color:var(--p-accent); font-weight:600}
 
 /* Achats / Charges : ligne de total mise en avant, couleur de la section */
 .panel-charges{--hc:var(--c-coral)}
+.panel-formules{--hc:var(--c-violet)}
+.panel-abos{--hc:var(--c-sun)}
+.panel-suivimois{--hc:var(--c-sky)}
+.panel-suivimois .table{min-width:980px}
+.panel-suivimois select{margin-top:6px; min-width:0; width:100%}
+.panel-suivimois .sub{margin-top:3px}
+/* Cellules alignées en haut : les champs « Heures utilisées » et « Site en ligne » restent sur la même ligne,
+   même quand une cellule voisine a du texte en dessous. */
+.panel-suivimois td{vertical-align:top}
+.sm-objet{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:340px}
+.sm-taches{display:grid; grid-template-columns:repeat(auto-fill, minmax(135px, 1fr)); gap:8px 12px}
+/* Mails d'abonnement */
+.btn-mail{margin-top:7px; white-space:nowrap}
+.mail-ligne{display:flex; gap:8px}
+.mail-ligne input{flex:1; min-width:0}
+.mail-ligne .btn{white-space:nowrap}
+.mail-reperes{display:flex; flex-wrap:wrap; gap:6px}
+.sm-mois{min-width:130px; text-align:center}
+/* Tableau plus large que la fenêtre : il défile dans son panneau */
+.table-scroll{overflow-x:auto}
 .table.fit tfoot tr.su-total td,
 .table tr.su-total td{
   padding-top:14px; padding-bottom:14px; border-bottom:0;
@@ -481,8 +567,8 @@ table.fac-lignes .detail.l-remise{color:var(--p-accent); font-weight:600}
   background:linear-gradient(90deg, transparent, color-mix(in srgb, var(--muted) 55%, var(--line)) 10%, color-mix(in srgb, var(--muted) 55%, var(--line)) 90%, transparent);
 }
 
-/* Prestations, achats, charges : la ligne en cours de saisie est mise en couleur */
-:is(#pBody,#aBody,#cBody) tr td{transition:background-color .12s}
-:is(#pBody,#aBody,#cBody) tr:focus-within td{background:color-mix(in srgb, var(--hc, var(--accent)) 16%, var(--panel))}
-:is(#pBody,#aBody,#cBody) tr:focus-within td:first-child{box-shadow:inset 3px 0 0 var(--hc, var(--accent))}
+/* Prestations, achats, charges, formules, suivi du mois : la ligne en cours de saisie est mise en couleur */
+:is(#pBody,#aBody,#cBody,#fBody,#smBody) tr td{transition:background-color .12s}
+:is(#pBody,#aBody,#cBody,#fBody,#smBody) tr:focus-within td{background:color-mix(in srgb, var(--hc, var(--accent)) 16%, var(--panel))}
+:is(#pBody,#aBody,#cBody,#fBody,#smBody) tr:focus-within td:first-child{box-shadow:inset 3px 0 0 var(--hc, var(--accent))}
 #cBody tr.row-off:focus-within td{opacity:1}

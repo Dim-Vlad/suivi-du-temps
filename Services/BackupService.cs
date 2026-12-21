@@ -9,6 +9,7 @@ namespace TimeTracker.Services;
 ///   • Sauvegardes : une copie de la base par jour (suivitemps-AAAA-MM-JJ.db), les 30 dernières gardées.
 ///     La base contient le suivi du temps ET la facturation (clients, devis, factures, avoirs).
 ///   • Archives\AAAA : le PDF de chaque devis / facture / avoir, enregistré à l'émission.
+///   • Rapports clients\AAAA-MM : le PDF des rapports mensuels d'abonnement.
 /// </summary>
 public static class BackupService
 {
@@ -19,11 +20,13 @@ public static class BackupService
 
     public static string DefaultBackupDir => Path.Combine(RootDir, "Sauvegardes");
     public static string DefaultArchiveDir => Path.Combine(RootDir, "Archives");
+    public static string DefaultReportDir => Path.Combine(RootDir, "Rapports clients");
 
     // Dossiers choisis dans les réglages de la facturation (vides = dossiers par défaut).
-    private static string? _backupDir, _archiveDir;
+    private static string? _backupDir, _archiveDir, _reportDir;
     public static string BackupDir => string.IsNullOrWhiteSpace(_backupDir) ? DefaultBackupDir : _backupDir;
     public static string ArchiveDir => string.IsNullOrWhiteSpace(_archiveDir) ? DefaultArchiveDir : _archiveDir;
+    public static string ReportDir => string.IsNullOrWhiteSpace(_reportDir) ? DefaultReportDir : _reportDir;
 
     /// <summary>Relit les dossiers choisis (à appeler au démarrage, avant la sauvegarde du jour).</summary>
     public static void LoadFolders(Repository repo)
@@ -32,18 +35,28 @@ public static class BackupService
         {
             _backupDir = repo.GetSetting(SettingKeys.BackupDir);
             _archiveDir = repo.GetSetting(SettingKeys.ArchiveDir);
+            _reportDir = repo.GetSetting(SettingKeys.ReportDir);
         }
         catch { /* base illisible : dossiers par défaut */ }
     }
 
-    /// <summary>Enregistre un dossier choisi (« backups » ou « archives ») ; null ou vide = dossier par défaut.</summary>
+    /// <summary>Enregistre un dossier choisi (« backups », « archives » ou « rapports ») ; null ou vide = dossier par défaut.</summary>
     public static void SetFolder(Repository repo, string kind, string? dir)
     {
         dir = string.IsNullOrWhiteSpace(dir) ? null : Path.GetFullPath(dir);
         if (dir is not null) Directory.CreateDirectory(dir);
         if (kind == "archives") { repo.SetSetting(SettingKeys.ArchiveDir, dir); _archiveDir = dir; }
+        else if (kind == "rapports") { repo.SetSetting(SettingKeys.ReportDir, dir); _reportDir = dir; }
         else { repo.SetSetting(SettingKeys.BackupDir, dir); _backupDir = dir; }
     }
+
+    /// <summary>Dossier utilisé pour une sorte de fichiers (« archives », « rapports », sinon les sauvegardes).</summary>
+    public static string FolderOf(string? kind) => kind switch
+    {
+        "archives" => ArchiveDir,
+        "rapports" => ReportDir,
+        _ => BackupDir
+    };
 
     /// <summary>Copie du jour de la base, si elle n'existe pas encore. Ne lève jamais d'exception.</summary>
     public static string? DailyBackup(Repository repo)
@@ -90,9 +103,33 @@ public static class BackupService
     public static string ArchivePath(string year, string title)
     {
         var safeYear = year.Length == 4 && year.All(char.IsDigit) ? year : DateTime.Now.Year.ToString();
+        return PdfPath(Path.Combine(ArchiveDir, safeYear), title);
+    }
+
+    /// <summary>Chemin d'un rapport mensuel : Rapports clients\AAAA-MM\nom.pdf (dossier créé).</summary>
+    public static string ReportPath(string month, string title)
+    {
+        // Le mois devient un nom de dossier : on n'accepte que AAAA-MM.
+        if (!System.Text.RegularExpressions.Regex.IsMatch(month, @"\A[0-9]{4}-(0[1-9]|1[0-2])\z")) throw new ArgumentException("Mois du rapport invalide.");
+        return PdfPath(Path.Combine(ReportDir, month), title);
+    }
+
+    /// <summary>
+    /// PDF archivé d'une facture, ou null s'il manque. Une copie plus ancienne que l'émission est ignorée : elle date
+    /// d'une émission annulée depuis, et ne correspond donc plus à la facture.
+    /// </summary>
+    public static string? FindArchive(string year, string title, DateTimeOffset? issued)
+    {
+        var path = ArchivePath(year, title);
+        if (!File.Exists(path)) return null;
+        // Une seconde de marge : certains disques arrondissent l'heure des fichiers.
+        return issued is { } d && File.GetLastWriteTimeUtc(path) < d.UtcDateTime.AddSeconds(-1) ? null : path;
+    }
+
+    private static string PdfPath(string dir, string title)
+    {
         var safe = string.Concat(title.Split(Path.GetInvalidFileNameChars())).Trim();
         if (safe.Length == 0) safe = "document";
-        var dir = Path.Combine(ArchiveDir, safeYear);
         Directory.CreateDirectory(dir);
         return Path.Combine(dir, safe + ".pdf");
     }

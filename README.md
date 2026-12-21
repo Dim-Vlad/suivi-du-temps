@@ -32,8 +32,9 @@ Devis, factures, avoirs, suivi financier et chronomètre par projet, dans une se
 
 | Module | Ce qu'il fait |
 |---|---|
-| 🧾 **Devis, factures, avoirs** | Numérotation continue, documents émis verrouillés, acomptes et facture de solde, remises, PDF A4 et **Factur-X** (EN 16931) pour les clients professionnels. |
+| 🧾 **Devis, factures, avoirs** | Numérotation continue, documents émis verrouillés, acomptes et facture de solde, remises, PDF A4 et **Factur-X** (EN 16931) pour les clients professionnels, à déposer sur votre plateforme agréée (lien dans les Réglages). |
 | 👥 **Clients et prestations** | Fiches clients avec **historique** (facturé, payé, reste dû, heures suivies), catalogue de prestations réutilisables. |
+| 🔁 **Abonnements** | Registre des contrats d'entretien de sites : formules, échéances calculées, alertes de reconduction et de résiliation, suivi mensuel des tâches, des heures et du paiement, brouillons des factures du mois (abonnement et heures en plus), rapport mensuel en PDF avec les notes Google PageSpeed du site, modèles de mails préremplis (facture, relances, rapport, reconduction…) à copier ou à déposer en brouillons Gmail avec leurs PDF, jamais envoyés par le logiciel. |
 | 💶 **Suivi financier** | Encaissé, cotisations URSSAF, impôt (versement libératoire), réserve, montants à déclarer par mois et trimestre, export CSV. |
 | 🛒 **Achats et charges** | Registre des achats obligatoire pour la vente, charges, totaux annuels et exports CSV. |
 | 📈 **Tableau de bord** | Encaissé, facturé, à encaisser, factures en retard et **seuils micro-entreprise / franchise de TVA**. |
@@ -66,7 +67,8 @@ Devis, factures, avoirs, suivi financier et chronomètre par projet, dans une se
 3. Suivez l'assistant. **Aucun droit administrateur** n'est nécessaire.
 
 **Configuration requise** : Windows 10 ou 11 (64 bits), environ 200 Mo d'espace disque. Aucune
-connexion Internet ni installation de .NET.
+installation de .NET. Connexion Internet facultative, seulement pour les rapports mensuels et
+les brouillons Gmail.
 
 > **Mise à jour** : installez la nouvelle version par-dessus l'ancienne, vos données sont conservées.
 > Par précaution, faites d'abord une sauvegarde (Facturation › Réglages › Sauvegarder).
@@ -141,6 +143,7 @@ iscc installer.iss         # installeur : Output\DGDevGestion-Setup-<version>.ex
 - [Microsoft.Data.Sqlite](https://learn.microsoft.com/dotnet/standard/data/sqlite/) — base locale
 - [Microsoft Edge WebView2](https://learn.microsoft.com/microsoft-edge/webview2/) — Gestionnaire de facturation
 - [PDFsharp](https://www.pdfsharp.com/) (MIT) — PDF/A-3 Factur-X
+- [MailKitLite](https://github.com/jstedfast/MailKit) (MIT) — dépôt des brouillons Gmail (IMAP)
 - Gestionnaire de facturation en **JavaScript sans dépendance**
 
 ---

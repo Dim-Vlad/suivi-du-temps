@@ -41,6 +41,8 @@ public partial class MainWindow : Window
         // Thème sauvegardé.
         if (_repo.GetSetting(SettingKeys.Theme) == "light")
             ThemeManager.Apply(ThemeManager.Theme.Light);
+        // Le thème peut aussi changer depuis le Gestionnaire de facturation : la barre de budget suit.
+        ThemeManager.Changed += _ => UpdateRecapPanel();
 
         _repo.CloseDanglingSessions(); // referme les sessions laissées ouvertes (crash / fermeture)
 
@@ -743,8 +745,6 @@ public partial class MainWindow : Window
     {
         ThemeManager.Toggle();
         _repo.SetSetting(SettingKeys.Theme, ThemeManager.Current == ThemeManager.Theme.Light ? "light" : "dark");
-        // Rafraîchit la couleur de la barre de budget (ressource).
-        UpdateRecapPanel();
     }
 
     private void BtnSettings_Click(object sender, RoutedEventArgs e)

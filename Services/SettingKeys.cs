@@ -10,6 +10,9 @@ public static class SettingKeys
     public const string BackupDir = "backup_dir";   // dossier des sauvegardes de la base ; vide = Documents\DG-Dev Gestion\Sauvegardes
     public const string DashboardSince = "dashboard_since"; // tableau de bord : cumul compté depuis cette date (UTC, ISO) ; vide = depuis le début
     public const string ArchiveDir = "archive_dir"; // dossier des archives PDF ; vide = Documents\DG-Dev Gestion\Archives
+    public const string ReportDir = "report_dir";           // rapports mensuels (vide = dossier par défaut)
+    public const string PageSpeedKey = "pagespeed_key";     // clé API PageSpeed, chiffrée par Windows (jamais en clair)
+    public const string GmailAccount = "gmail_account";     // adresse + mot de passe d'application, chiffrés par Windows
 
     // --- Taille/position de la fenêtre principale (restaurées à l'ouverture) ---
     public const string WindowWidth = "window_width";   // largeur en unités WPF (DIP)

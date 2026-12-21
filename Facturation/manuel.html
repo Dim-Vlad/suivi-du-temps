@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Manuel d'utilisation — DG-Dev Gestion 1.8.2</title>
+<title>Manuel d'utilisation — DG-Dev Gestion 1.9.1</title>
 <style>
   :root {
     --bg: #f6f7fb; --surface: #ffffff; --surface2: #eef0f6; --border: #dde1ec;
@@ -87,7 +87,7 @@
 
 <nav class="toc">
   <div class="brand">DG-Dev Gestion</div>
-  <div class="ver">Manuel d'utilisation — version 1.8.2</div>
+  <div class="ver">Manuel d'utilisation — version 1.9.1</div>
   <a class="l1" href="#intro">1. Présentation</a>
   <a href="#install">Installation</a>
   <a href="#fenetres">Les deux fenêtres</a>
@@ -97,6 +97,7 @@
   <a href="#f-reglages">Réglages</a>
   <a href="#f-clients">Clients</a>
   <a href="#f-prestations">Prestations</a>
+  <a href="#f-abonnements">Abonnements</a>
   <a href="#f-docs">Factures &amp; devis</a>
   <a href="#f-editeur">L'éditeur de document</a>
   <a href="#f-cycle">Cycle de vie d'un document</a>
@@ -129,7 +130,7 @@
   <p><b>DG-Dev Gestion</b> réunit deux outils pour un micro-entrepreneur : un <b>gestionnaire de facturation</b>
   (clients, devis, factures, avoirs, suivi financier, achats) et un <b>suivi du temps</b> par projet
   (chronomètre manuel ou automatique). Les deux partagent la même base : les heures suivies se transforment
-  en lignes de facture en quelques clics. Tout reste sur votre ordinateur, sans connexion Internet.</p>
+  en lignes de facture en quelques clics. Vos données restent sur votre ordinateur. Internet ne sert qu'à deux fonctions facultatives : mesurer les sites de vos clients (seule leur adresse est envoyée à Google) et déposer vos mails dans vos brouillons Gmail.</p>
   <p style="margin-top:8px">Ce manuel s'ouvre à tout moment depuis le Gestionnaire de facturation : onglet <span class="ui">Réglages</span> ›
   <span class="ui">📖 Manuel d'utilisation</span>.</p>
 </header>
@@ -141,19 +142,19 @@
 
 <h3 id="install">Installation</h3>
 <ol class="steps">
-  <li>Téléchargez <code>DGDevGestion-Setup-1.8.2.exe</code> et double-cliquez dessus.</li>
+  <li>Téléchargez <code>DGDevGestion-Setup-1.9.1.exe</code> et double-cliquez dessus.</li>
   <li>Si Windows affiche « Windows a protégé votre ordinateur », cliquez sur <b>Informations complémentaires</b> puis
   <b>Exécuter quand même</b>. L'application n'est pas signée par un éditeur commercial, mais elle est sans danger.</li>
   <li>Suivez l'assistant. Aucun droit administrateur n'est nécessaire : l'application s'installe pour votre compte uniquement.</li>
 </ol>
-<p>Configuration requise : Windows 10 ou 11 (64 bits), environ 200 Mo d'espace disque. Aucune connexion Internet requise.</p>
+<p>Configuration requise : Windows 10 ou 11 (64 bits), environ 200 Mo d'espace disque. Connexion Internet facultative, seulement pour mesurer les sites des rapports mensuels et déposer des brouillons Gmail.</p>
 <div class="note">Une mise à jour s'installe par-dessus l'ancienne version et conserve toutes vos données. Faites tout de même une
 sauvegarde avant (voir <a href="#donnees">Données et sauvegardes</a>).</div>
 
 <h3 id="fenetres">Les deux fenêtres</h3>
 <table>
   <tr><th>Fenêtre</th><th>Rôle</th><th>Comment l'ouvrir</th></tr>
-  <tr><td><b>Gestionnaire de facturation</b></td><td>Clients, devis, factures, avoirs, catalogue de prestations, suivi financier, achats et charges.</td>
+  <tr><td><b>Gestionnaire de facturation</b></td><td>Clients, devis, factures, avoirs, catalogue de prestations, abonnements, suivi financier, achats et charges.</td>
       <td>S'ouvre au lancement. Le fermer <b>quitte l'application</b>.</td></tr>
   <tr><td><b>Suivi du temps</b></td><td>Projets, chronomètre, suivi automatique, historique des sessions, récap des heures.</td>
       <td>Bouton <span class="ui">⏱ Suivi du temps</span> en haut du Gestionnaire. Le bouton <span class="ui">🧾 Gestionnaire de facturation</span> fait le chemin inverse.</td></tr>
@@ -161,7 +162,7 @@ sauvegarde avant (voir <a href="#donnees">Données et sauvegardes</a>).</div>
 <p>Fermer la fenêtre du Suivi du temps la <b>cache</b> seulement. Si un chronomètre tourne, une fenêtre vous propose
 <b>Arrêter et enregistrer</b> ou <b>Continuer en arrière-plan</b>. Si vous quittez l'application pendant qu'un chronomètre
 tourne, il est arrêté et enregistré après confirmation.</p>
-<p>Les deux fenêtres suivent le même <b>thème clair ou sombre</b> (bouton <span class="ui">🌓 Thème</span> du Suivi du temps).</p>
+<p>Les deux fenêtres suivent le même <b>thème clair ou sombre</b> (bouton <span class="ui">🌓 Thème</span> du Suivi du temps, ou bouton <span class="ui">🌓</span> en haut du Gestionnaire de facturation).</p>
 
 <h3 id="demarrage">Bien démarrer en 6 étapes</h3>
 <ol class="steps">
@@ -180,9 +181,11 @@ tourne, il est arrêté et enregistré après confirmation.</p>
 <section class="part" id="facturation">
 <h2 style="--k:var(--sky)">2. Gestionnaire de facturation</h2>
 <div class="body">
-<p>La barre du haut donne accès aux sept onglets : <b>Tableau de bord</b>, <b>Factures &amp; devis</b>, <b>Clients</b>,
-<b>Prestations</b>, <b>Suivi financier</b>, <b>Achats</b> et <b>Réglages</b>. À droite, <span class="ui">＋ Devis</span> et
-<span class="ui">＋ Facture</span> créent directement un nouveau document.</p>
+<p>La barre du haut donne accès aux huit onglets : <b>Tableau de bord</b>, <b>Factures &amp; devis</b>, <b>Clients</b>,
+<b>Prestations</b>, <b>Abonnements</b>, <b>Suivi financier</b>, <b>Achats</b> et <b>Réglages</b>. À droite, <span class="ui">＋ Devis</span> et
+<span class="ui">＋ Facture</span> créent directement un nouveau document.
+Chaque onglet a sa couleur (une pastille devant son nom, reprise quand il est ouvert) ; laissez la souris un instant dessus
+pour voir une bulle qui résume la section.</p>
 <div class="note">Tout est enregistré automatiquement à chaque saisie. Les boutons « Enregistrer » servent seulement à
 forcer l'enregistrement et à le confirmer.</div>
 
@@ -191,6 +194,7 @@ forcer l'enregistrement et à le confirmer.</div>
   <li><b>Chiffre d'affaires</b> de l'année : factures émises moins avoirs, la base du chiffre d'affaires micro.</li>
   <li><b>À encaisser</b> : total des factures émises non payées, avec le nombre de factures en retard.</li>
   <li><b>Devis en attente</b> de réponse du client.</li>
+  <li><b>Abonnements à suivre</b> : les mois de suivi à terminer et les alertes de contrat ; s'affiche seulement s'il y a quelque chose à voir. Un clic ouvre l'onglet Abonnements.</li>
   <li><b>Plafond micro-entreprise</b> et <b>franchise de TVA</b> : jauges qui montrent où vous en êtes par rapport aux seuils.</li>
   <li><b>Factures en retard</b> : liste des factures dont l'échéance est passée ; un clic ouvre la facture.</li>
   <li><b>Tableau mensuel</b> : facturé et encaissé, mois par mois.</li>
@@ -199,7 +203,8 @@ forcer l'enregistrement et à le confirmer.</div>
 
 <h3 id="f-reglages">Réglages</h3>
 <p>À remplir en premier. Pensez à cliquer sur <span class="ui">💾 Enregistrer</span> (ou <code>Ctrl+S</code>) ; <span class="ui">Annuler</span> revient aux valeurs enregistrées.
-<span class="ui">Tout déplier</span> ouvre toutes les sections, et <span class="ui">📖 Manuel d'utilisation</span> ouvre ce manuel.</p>
+<span class="ui">Tout déplier</span> ouvre toutes les sections, et <span class="ui">📖 Manuel d'utilisation</span> ouvre ce manuel.
+Juste à côté s'affiche la <b>version installée</b> (par exemple « Version 1.9.1 ») : comparez-la à la dernière version publiée pour savoir s'il y a une mise à jour.</p>
 <table>
   <tr><th>Section</th><th>Contenu</th></tr>
   <tr><td>Mon entreprise (émetteur)</td><td>Nom, adresse, SIRET, contact, logo (bouton <span class="ui">Par défaut</span> pour revenir au logo d'origine).</td></tr>
@@ -208,7 +213,9 @@ forcer l'enregistrement et à le confirmer.</div>
       pourcentage d'acompte par défaut, nature de l'opération par défaut.</td></tr>
   <tr><td>Plafonds micro-entreprise et franchise de TVA</td><td>Seuils suivis au tableau de bord, pour les prestations de services et pour le total ventes + services.
       Les valeurs proposées sont indicatives : vérifiez-les sur urssaf.fr.</td></tr>
-  <tr><td>Sauvegarde &amp; archives</td><td>Dossiers des sauvegardes et des archives PDF, sauvegarde immédiate, export et restauration JSON, remise à zéro
+  <tr><td>Facture électronique</td><td>Nom et adresse de votre <b>plateforme agréée</b>, à remplir une fois choisie. <span class="ui">Ouvrir</span> l'affiche dans le navigateur
+      (voir <a href="#f-pdf">PDF et Factur-X</a>).</td></tr>
+  <tr><td>Sauvegarde &amp; archives</td><td>Dossier des sauvegardes, dossier des archives Devis, Factures et Avoirs (PDF), dossier des rapports mensuels, sauvegarde immédiate, export et restauration JSON, remise à zéro
       (voir <a href="#donnees">Données et sauvegardes</a>).</td></tr>
 </table>
 
@@ -233,6 +240,146 @@ forcer l'enregistrement et à le confirmer.</div>
 <p>Le catalogue de vos prestations habituelles : <b>libellé</b>, <b>détail</b>, <b>unité</b>, <b>prix unitaire HT</b>, <b>catégorie</b> et <b>type</b>.
 <span class="ui">＋ Prestation</span> ajoute une ligne. La ligne en cours de modification est mise en couleur.
 Dans l'éditeur d'un document, le menu « Ajouter une prestation du catalogue… » insère une prestation en une fois.</p>
+
+<h3 id="f-abonnements">Abonnements</h3>
+<p>Le registre de vos contrats d'entretien et de gestion de sites. En haut : le <b>revenu par mois</b>, le <b>revenu sur 12 mois</b>,
+le nombre d'<b>abonnements actifs</b> et ce qu'il y a <b>à faire</b>. Un clic sur une ligne ouvre l'abonnement.
+Un clic sur un titre de colonne (<b>Client</b>, <b>Formule</b>, <b>Statut</b>, <b>Fin de période</b>) trie le tableau ; un second clic inverse l'ordre. Les abonnements sans date de fin restent en bas.</p>
+<h4>Ajouter un abonnement</h4>
+<ul>
+  <li><span class="ui">＋ Abonnement</span>, puis choisissez le <b>client</b> et la <b>formule</b>. Le tarif, les heures incluses et le tarif de l'heure supplémentaire
+  se remplissent tout seuls et restent modifiables : ce sont les <b>conditions signées</b>.</li>
+  <li><b>Paiement</b> : mensuel, ou annuel (10 mois payés pour 12).</li>
+  <li><b>Date de début</b> : toutes les échéances en dépendent.</li>
+  <li>L'<b>e-mail</b> et le <b>type de client</b> viennent de la fiche client et se modifient là-bas.</li>
+</ul>
+<h4>Statuts</h4>
+<table>
+  <tr><th>Statut</th><th>Signification</th></tr>
+  <tr><td><b>Actif</b></td><td>Contrat en cours, reconduit pour 12 mois à chaque fin de période.</td></tr>
+  <tr><td><b>Préavis reçu</b></td><td>Le client a résilié. Le contrat continue jusqu'à la « Fin du contrat », proposée à la fin de la période en cours et modifiable.</td></tr>
+  <tr><td><b>Suspendu</b></td><td>En pause : ne compte plus dans le revenu, n'affiche plus d'alerte et n'a plus de ligne dans le suivi du mois.</td></tr>
+  <tr><td><b>Résilié</b></td><td>Contrat terminé, gardé dans le registre pour l'historique.</td></tr>
+</table>
+<p>Pour mettre un abonnement en pause, ouvrez-le puis cliquez sur <span class="ui">Suspendre</span> ; <span class="ui">Reprendre</span> le remet en actif.
+Les autres champs de la fiche sont enregistrés en même temps. La date de suspension s'affiche dans la liste. La suspension ne prolonge pas le contrat : la fin de période reste la même.</p>
+<h4>Suivi du mois</h4>
+<p>Une ligne par abonnement actif ou en préavis. Les lignes du mois se créent <b>toutes seules</b> à l'ouverture de l'application, sans doublon ; les mois passés
+sans l'ouvrir sont rattrapés. Les flèches <span class="ui">‹</span> <span class="ui">›</span> changent de mois ; <span class="ui">Préparer le mois</span> n'apparaît que s'il manque des lignes
+(par exemple pour prendre de l'avance sur le mois suivant). Les colonnes <b>Client</b>, <b>État</b> et <b>Heures utilisées</b> se trient d'un clic sur leur titre. Un mois à venir est donc vide : l'écran rappelle
+seulement les heures en plus qui y seront facturées.</p>
+<ul>
+  <li><b>Tâches</b> : mises à jour, sauvegardes, surveillance et rapport envoyé. La <b>fiche Google</b> et, en mars, juin, septembre et décembre, le <b>bilan trimestriel</b>
+  s'ajoutent aux abonnements qui ont la case « Fiche Google Business et bilan trimestriel ».</li>
+  <li><b>Heures utilisées</b> : à saisir ; ce qui dépasse les heures incluses est à facturer <b>le mois suivant</b>, au tarif de l'heure supplémentaire signé. Le montant et le mois de la facture s'affichent sous la saisie.
+  Si l'abonnement est suspendu ou se termine, ces heures vont sur la facture du mois en cours.
+  Les heures incluses non utilisées ne sont pas reportées. Si le contrat s'arrête ou est suspendu, elles sont à facturer sur le mois même.</li>
+  <li><b>Site en ligne (%)</b> : la part du mois où le site du client a été en ligne, relevée dans Uptime Kuma (99,9 % = environ 43 minutes de panne). Facultatif : ne change ni l'état ni le montant.</li>
+  <li><b>Facture</b> : le montant à facturer ce mois. Paiement mensuel : chaque mois. Paiement annuel : le mois anniversaire. « 1er mois offert » : rien le premier mois.
+  <span class="ui">Créer le brouillon</span> prépare la facture et la relie à la ligne (voir ci-dessous) ; « facturé » et « payé » suivent ensuite la facture.
+  Pour une facture faite à la main, choisissez-la dans la liste.
+  La liste ne propose que les factures <b>de ce client</b> encore à encaisser : sans les factures déjà payées ni celles déjà reliées à un autre mois de l'abonnement ;
+  celles au montant attendu sont en tête. Chaque facture affiche son <b>objet</b> pour la reconnaître, repris sous la facture une fois reliée.
+  « Il manque … sur la facture liée » signale une facture moins élevée que le montant à facturer.</li>
+</ul>
+<p>L'<b>état</b> montre la prochaine chose à faire, dans cet ordre : Entretien à faire, Fiche Google à faire, Bilan à faire, À facturer (ou Brouillon à émettre), Rapport à envoyer, Paiement attendu (ou en retard), Terminé.</p>
+<h4>Brouillons des factures</h4>
+<p><span class="ui">Créer le brouillon</span>, dans la colonne Facture, prépare une facture et l'ouvre. Le bouton du même nom en haut du suivi prépare d'un coup toutes celles du mois affiché.
+Rien n'est émis ni envoyé : relisez chaque brouillon, puis cliquez sur <span class="ui">Émettre la facture</span>. Le numéro n'est attribué qu'à ce moment-là : supprimer un brouillon ne laisse pas de trou.</p>
+<table>
+  <tr><th>Cas</th><th>Contenu du brouillon</th></tr>
+  <tr><td><b>Paiement mensuel</b></td><td>L'abonnement du mois, à régler avant le 5 (ou le jour même si le 5 est passé).</td></tr>
+  <tr><td><b>Paiement annuel</b></td><td>10 mois facturés pour une période de 12, le mois anniversaire, avec votre délai de paiement habituel.</td></tr>
+  <tr><td><b>Heures en plus</b></td><td>Une ligne avec les heures du mois précédent, au tarif signé. Elles s'ajoutent à l'abonnement, ou font une facture à part s'il n'y a pas d'abonnement à facturer ce mois-là.</td></tr>
+</table>
+<ul>
+  <li>Le prix signé est repris tel quel : la remise habituelle du client n'est pas appliquée.</li>
+  <li>Si une facture du même client et du même montant existe déjà pour ce mois, l'application vous prévient au lieu de facturer deux fois.</li>
+  <li>Pour un mois préparé en avance, saisissez d'abord les heures du mois en cours : elles font partie de cette facture.</li>
+  <li>Supprimer un brouillon remet le mois « À facturer ». Après un avoir total, <span class="ui">Refaire un brouillon</span> prépare une nouvelle facture.</li>
+</ul>
+<div class="note">Changer le tarif d'un abonnement met à jour le mois en cours et les suivants tant qu'aucune facture n'y est reliée. Les mois passés gardent leurs conditions.</div>
+<h4 id="f-abo-rapport">Rapport du mois</h4>
+<p><span class="ui">Rapport du mois</span>, sous le nom du client, ouvre le rapport à lui remettre : travaux <b>cochés</b>, site en ligne, notes de qualité du site, heures de modification,
+fiche Google si elle est comprise, et votre commentaire. L'encadré orange liste ce qui manque ; <b>ce qui manque n'apparaît pas dans le PDF</b>.</p>
+<ul>
+  <li><span class="ui">Mesurer le site</span> demande à Google PageSpeed quatre notes sur 100, sur la version mobile (performance, accessibilité, bonnes pratiques, SEO), et le temps d'affichage du contenu principal.
+  Il faut une clé gratuite (voir ci-dessous) et l'adresse du site dans la fiche de l'abonnement.</li>
+  <li><b>Bilan du trimestre</b> (mars, juin, septembre, décembre, pour les abonnements avec la fiche Google) : saisissez les chiffres des 3 derniers mois relevés dans
+  Google Business Profile › Performances (vues, appels, demandes d'itinéraire, clics vers le site, nouveaux avis, note moyenne) et vos recommandations, une par ligne.
+  Le rapport les affiche dans une section « Bilan du trimestre », avec l'évolution par rapport au bilan saisi trois mois plus tôt. Une case vide n'apparaît pas ;
+  tant que rien n'est rempli, le rapport est signalé incomplet.</li>
+  <li><b>Commentaire</b> : il apparaît dans le rapport et dans le mail « Rapport du mois ».</li>
+  <li><span class="ui">📄 Enregistrer en PDF</span> range le fichier dans le dossier des rapports, un sous-dossier par mois (<code>2026-12</code>). Recommencer remplace le fichier. <span class="ui">Ouvrir le PDF</span> le rouvre.</li>
+  <li><span class="ui">Générer les rapports</span>, en haut du suivi, mesure les sites et crée d'un coup les PDF du mois affiché, sauf ceux dont « Rapport envoyé » est coché.
+  Un client incomplet est laissé de côté, avec la raison. Restez sur l'écran jusqu'à la fin.</li>
+</ul>
+<p>Rien n'est envoyé au client : le PDF se joint au mail « Rapport du mois » (tout seul avec les <a href="#f-abo-gmail">brouillons Gmail</a>). Une fois le mail parti, cochez <b>Rapport envoyé</b> dans le suivi.</p>
+<p><b>Obtenir la clé PageSpeed</b> (une seule fois) :</p>
+<ol>
+  <li>Ouvrez <code>console.cloud.google.com</code> avec votre compte Google et créez un projet, par exemple « DG-Dev Gestion ».</li>
+  <li>Dans « API et services » › « Bibliothèque », cherchez <b>PageSpeed Insights API</b> et cliquez sur « Activer ».</li>
+  <li>Dans « API et services » › « Identifiants », choisissez « Créer des identifiants » › « Clé API ».</li>
+  <li>Dans les restrictions de la clé, limitez-la à « PageSpeed Insights API » : même perdue, elle ne servira à rien d'autre.</li>
+  <li>Collez-la dans Réglages › <b>Rapports mensuels</b>, puis <span class="ui">Enregistrer la clé</span>.</li>
+</ol>
+<div class="note"><b>Retrouver les rapports dans Google Drive</b> : installez Google Drive pour ordinateur, puis choisissez dans Réglages › Sauvegarde &amp; archives › « Dossier des rapports mensuels » un dossier de votre Drive,
+par exemple <code>Gestion\Rapports clients</code>. Drive envoie ensuite les PDF tout seul.</div>
+<h4 id="f-abo-mails">Préparer un mail</h4>
+<p><span class="ui">Préparer un mail</span>, sous le nom du client, ouvre un texte déjà rempli avec les données du contrat, du mois et de la facture reliée.
+Relisez-le, puis cliquez sur <span class="ui">Créer le brouillon Gmail</span>, ou copiez l'<b>adresse</b>, l'<b>objet</b> et le <b>message</b> dans votre messagerie. <b>Rien n'est envoyé depuis le logiciel.</b></p>
+<table>
+  <tr><th>Modèle</th><th>Quand l'envoyer</th></tr>
+  <tr><td><b>Bienvenue</b></td><td>À la signature du contrat.</td></tr>
+  <tr><td><b>Rappel de reconduction (L215-1)</b></td><td>Particuliers et associations, quand l'alerte s'affiche. À envoyer seul : la date limite est dans un encadré, comme la loi le demande.</td></tr>
+  <tr><td><b>Hausse de tarif</b></td><td>Au moins 2 mois avant la date anniversaire. Le nouveau tarif proposé est celui de votre grille, s'il est plus élevé.</td></tr>
+  <tr><td><b>Confirmation de résiliation</b></td><td>Après avoir passé l'abonnement en « Préavis reçu ».</td></tr>
+  <tr><td><b>Envoi de la facture</b></td><td>Une fois la facture émise, mensuelle ou annuelle, avec son PDF.</td></tr>
+  <tr><td><b>Rappel de paiement</b>, <b>Dernière relance</b></td><td>Après la date limite, puis 15 jours après le premier rappel.</td></tr>
+  <tr><td><b>Rapport du mois</b></td><td>En fin de mois. Il liste les tâches <b>cochées</b>, les heures utilisées et votre commentaire s'il y en a un. Il part avec le PDF du <a href="#f-abo-rapport">rapport</a>, et celui de la facture si elle est à payer.</td></tr>
+  <tr><td><b>Accord pour des heures en plus</b></td><td>Avant de dépasser les heures incluses.</td></tr>
+</table>
+<ul>
+  <li>L'application propose le modèle qui correspond à la situation ; vous pouvez en choisir un autre, ou un autre mois.</li>
+  <li>L'encadré orange signale ce qui bloque (facture non émise, déjà payée, rappel trop tôt…) et ce qu'il reste à compléter, écrit <b>[entre crochets]</b> dans le texte.</li>
+  <li>Vos retouches ne valent que pour ce mail et ne sont pas enregistrées. Pour changer le texte de tous les prochains, cliquez sur <span class="ui">Modifier ce modèle</span> :
+  les mots entre accolades, comme <b>{client}</b> ou <b>{montant}</b>, sont remplacés automatiquement. <span class="ui">Rétablir le texte d'origine</span> annule vos changements.</li>
+  <li>Les textes n'ont pas de signature. Dans un nouveau mail, Gmail ajoute la vôtre ; dans un brouillon déposé par le logiciel, ajoutez-la avec l'icône stylo, en bas du message.</li>
+</ul>
+<h4 id="f-abo-gmail">Brouillons Gmail</h4>
+<p>Le logiciel peut déposer les mails dans le dossier <b>Brouillons</b> de Gmail, avec l'adresse du client et les PDF déjà joints. <b>Il ne peut rien envoyer</b> : vous relisez, vous ajoutez votre signature, puis vous envoyez depuis Gmail.</p>
+<ul>
+  <li><b>Un seul mail</b> : <span class="ui">Préparer un mail</span>, puis <span class="ui">Créer le brouillon Gmail</span>. La ligne au-dessus des boutons indique ce qui sera joint, ou ce qui manque.</li>
+  <li><b>Tout le mois</b> : <span class="ui">Déposer les mails dans Gmail</span>, dans le suivi du mois, prépare le mail « Rapport du mois » de chaque client. Créez d'abord les rapports : le bouton apparaît ensuite.</li>
+  <li><b>La facture</b> est jointe au rapport si elle est à payer et si elle n'est pas déjà partie dans un autre brouillon. Le texte annonce les PDF réellement joints.</li>
+  <li><b>S'il manque quelque chose</b> (facture non créée ou non émise, rapport sans PDF, e-mail du client, tâche non cochée), rien n'est créé pour ce client et la raison s'affiche.</li>
+  <li>La date du brouillon s'affiche sous le nom du client. <b>Rapport envoyé</b> reste à cocher vous-même, après l'envoi.</li>
+  <li>Si vous modifiez un rapport ou une facture après coup, supprimez le brouillon dans Gmail et créez-en un nouveau : l'ancien garde l'ancien PDF.</li>
+</ul>
+<p><b>Relier votre compte Gmail</b> (une seule fois) :</p>
+<ol>
+  <li>Dans votre compte Google, page <b>Sécurité</b>, activez la <b>validation en deux étapes</b>.</li>
+  <li>Ouvrez <code>myaccount.google.com/apppasswords</code> et créez un mot de passe d'application, par exemple « DG-Dev Gestion ». Google affiche 16 lettres.</li>
+  <li>Dans Réglages › <b>Brouillons Gmail</b>, saisissez votre adresse Gmail et ces 16 lettres, puis <span class="ui">Vérifier et enregistrer</span>.</li>
+  <li>Dans Gmail, Paramètres › « Comptes et importation » › « Envoyer des e-mails en tant que », vérifiez que l'e-mail de votre fiche Émetteur est présent. Sinon, Gmail enverrait le mail depuis votre adresse Gmail.</li>
+</ol>
+<div class="note"><b>Protéger ce mot de passe</b> : il donne accès à toute votre boîte Gmail. Windows le chiffre pour votre compte et il n'est jamais réaffiché ni exporté. En cas de doute, supprimez-le sur la même page Google : il cesse aussitôt de fonctionner, sans toucher à votre mot de passe habituel.</div>
+<h4>Échéances et alertes</h4>
+<p>L'engagement est de 12 mois avec 1 mois de préavis. La <b>fin de période</b> et la <b>date limite de résiliation</b> se calculent à partir de la date de début.
+Pour un <b>particulier</b> ou une <b>association</b>, un rappel de reconduction doit être envoyé entre 3 mois et 1 mois avant cette date limite
+(article L215-1 du Code de la consommation) ; sans lui, le client peut partir à tout moment après la reconduction.</p>
+<ul>
+  <li><b>Envoyer le rappel de reconduction avant le…</b> : <span class="ui">Préparer un mail</span> propose le bon texte ; une fois le mail parti, cliquez sur <span class="ui">✓ Rappel envoyé</span>. La date se corrige dans la fiche de l'abonnement.</li>
+  <li><b>Rappel oublié : résiliable à tout moment</b> : le délai est passé.</li>
+  <li><b>Fin de période dans … j</b> : à partir de 60 jours avant la fin.</li>
+</ul>
+<div class="note">Exemple : début le 01/12/2026, fin de période le 30/11/2027, résiliable jusqu'au 30/10/2027, rappel à envoyer entre le 30/07/2027 et le 30/09/2027.</div>
+<h4>Formules</h4>
+<p>Votre grille : nom, contenu, tarif mensuel, heures incluses, tarif de l'heure supplémentaire, et si la fiche Google et le bilan sont compris. Modifier ou supprimer une formule
+<b>ne change jamais un abonnement déjà signé</b>.</p>
+<div class="note">Cet onglet n'envoie aucun mail et n'émet aucune facture : il prépare des textes et des brouillons à relire.
+Supprimer un abonnement supprime aussi son suivi mensuel.
+Un client qui a un abonnement ne peut pas être supprimé.</div>
 
 <h3 id="f-docs">Factures &amp; devis</h3>
 <p>La liste de tous vos documents avec <b>numéro</b>, <b>date</b>, <b>client et objet</b>, <b>montant</b>, <b>statut</b> et <b>échéance</b>.
@@ -269,7 +416,8 @@ Les filtres permettent d'afficher un type (factures, devis, avoirs), une année 
   <li><b>Brouillon</b> : librement modifiable. Boutons <span class="ui">Enregistrer le brouillon</span> et <span class="ui">Supprimer le brouillon</span>.</li>
   <li><span class="ui">Émettre la facture</span> (ou <span class="ui">Finaliser le devis</span>) attribue le numéro définitif et <b>verrouille</b> le document.
   Une copie PDF est archivée automatiquement.</li>
-  <li><span class="ui">Annuler l'émission</span> n'est possible que pour le <b>dernier numéro émis</b> et tant qu'il n'est pas payé : il redevient brouillon.</li>
+  <li><span class="ui">Annuler l'émission</span> n'est possible que pour le <b>dernier numéro émis</b> et tant qu'il n'est pas payé : il redevient brouillon.
+  Pour une facture d'abonnement, c'est bloqué dès que « Rapport envoyé » est coché dans le suivi du mois : le client l'a sans doute reçue, il faut un avoir. Si la facture est jointe à un brouillon Gmail, le logiciel vous demande d'abord de supprimer ce brouillon.</li>
   <li><span class="ui">Dupliquer</span> crée une copie en brouillon, pratique pour une facture récurrente.</li>
 </ul>
 <div class="warn">Une facture émise ne se modifie plus : c'est une obligation légale. Pour la corriger, créez un <a href="#f-avoir">avoir</a>.</div>
@@ -303,6 +451,9 @@ L'avoir se déduit du chiffre d'affaires ; il peut être marqué <b>remboursé</
   un PDF/A-3 contenant le fichier <code>factur-x.xml</code>, prêt pour la réforme de la facturation électronique.</li>
   <li>Avant l'émission, un avertissement liste ce qui manque pour une Factur-X valide (SIREN, adresse…).</li>
   <li>Les clients particuliers reçoivent un PDF simple.</li>
+  <li><b>Dépôt sur la plateforme agréée</b> : enregistrez le PDF Factur-X, puis déposez-le vous-même sur votre plateforme (son adresse s'ouvre depuis
+  Réglages › <b>Facture électronique</b>). Déposez le fichier créé par ce logiciel, sans recréer la facture sur la plateforme : sa numérotation doit rester unique.
+  L'émission par plateforme devient obligatoire le 1er septembre 2027 ; la réception l'est depuis le 1er septembre 2026.</li>
   <li>Chaque document émis est archivé en PDF dans <code>Documents\DG-Dev Gestion\Archives\&lt;année&gt;</code>.</li>
 </ul>
 
@@ -466,8 +617,8 @@ l'ancienne est gardée sous un autre nom. <span class="ui">Annuler le déplaceme
 <div class="warn">Évitez de placer la base elle-même dans OneDrive, Google Drive ou Dropbox : la synchronisation peut l'abîmer pendant l'utilisation.
 Les <b>sauvegardes</b>, en revanche, peuvent y aller sans risque.</div>
 <h4>Repartir à zéro</h4>
-<p>Après vos essais : Gestionnaire › Réglages › <span class="ui">Repartir à zéro…</span>. Sont effacés les factures, devis, avoirs, achats, charges et le suivi financier
-(les clients et prestations au choix). Les réglages sont gardés, les heures du Suivi du temps ne sont pas touchées (celles qui étaient facturées redeviennent « à facturer »).
+<p>Après vos essais : Gestionnaire › Réglages › <span class="ui">Repartir à zéro…</span>. Sont effacés les factures, devis, avoirs, achats, charges, abonnements avec leur suivi mensuel, et le suivi financier
+(les clients, prestations et formules au choix). Les réglages sont gardés, les heures du Suivi du temps ne sont pas touchées (celles qui étaient facturées redeviennent « à facturer »).
 Une sauvegarde est faite juste avant ; il faut taper <code>EFFACER</code> pour confirmer.</p>
 </div>
 </section>
@@ -477,7 +628,7 @@ Une sauvegarde est faite juste avant ; il faut taper <code>EFFACER</code> pour c
 <h2 style="--k:var(--coral)">5. Questions fréquentes</h2>
 <div class="body">
 <h4>Je me suis trompé sur une facture déjà émise.</h4>
-<p>Si c'est la dernière émise et qu'elle n'est pas payée : <span class="ui">Annuler l'émission</span>, corrigez, puis émettez à nouveau.
+<p>Si c'est la dernière émise, qu'elle n'est pas payée et que le client ne l'a pas reçue : <span class="ui">Annuler l'émission</span>, corrigez, puis émettez à nouveau.
 Sinon : <span class="ui">Créer un avoir</span>, puis une nouvelle facture (<span class="ui">Dupliquer</span> aide à la refaire).</p>
 <h4>Mes heures n'apparaissent pas dans l'import.</h4>
 <p>Vérifiez la période choisie et que les sessions ne sont pas déjà sur une autre facture (même en brouillon).
@@ -490,7 +641,7 @@ sans « .exe ». Si un titre est demandé, il doit aussi être contenu dans le t
 <h4>Où trouver la fenêtre du Suivi du temps une fois fermée ?</h4>
 <p>Bouton <span class="ui">⏱ Suivi du temps</span> du Gestionnaire, ou l'icône près de l'horloge si la zone de notification est activée.</p>
 <h4>Je change d'ordinateur.</h4>
-<p>Installez l'application sur le nouveau poste, copiez-y votre dernière sauvegarde, puis Réglages › <span class="ui">Restaurer…</span>.</p>
+<p>Installez l'application sur le nouveau poste, copiez-y votre dernière sauvegarde, puis Réglages › <span class="ui">Restaurer…</span>. La clé PageSpeed et le mot de passe d'application Gmail, chiffrés pour l'ancien poste, sont à saisir de nouveau dans les réglages du Gestionnaire.</p>
 </div>
 </section>
 
