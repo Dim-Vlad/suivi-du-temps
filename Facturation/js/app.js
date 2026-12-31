@@ -1809,29 +1809,116 @@ ${lines}
   }
 
   /* =================== Prestations (catalogue) =================== */
+  /* L'ordre des lignes est celui du tableau store.prestations : il sert aussi au menu de l'éditeur de documents.
+     Les filtres masquent des lignes sans toucher à cet ordre. Ils sont gardés tant que le logiciel est ouvert. */
+  const prestaFilter = { cat: "", typ: "", q: "" };
+  /* Recherche sans tenir compte des majuscules ni des accents. */
+  const sansAccents = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  function filteredPrestations() {
+    const f = prestaFilter, q = sansAccents(f.q);
+    return store.prestations.filter((p) => (!f.cat || lineCat(p) === f.cat) && (!f.typ || lineTyp(p) === f.typ)
+      && (!q || sansAccents(p.libelle).includes(q) || sansAccents(p.detail).includes(q)));
+  }
   function renderPrestations() {
+    // Valeurs des Réglages, plus celles encore portées par des prestations.
+    const choix = (list, val) => [...new Set(list.concat(store.prestations.map(val)))].map((v) => `<option>${esc(v)}</option>`).join("");
     app.innerHTML = `
-      <div class="page-head"><h2>Prestations</h2><div class="spacer"></div><button class="btn" id="pSave" title="Les modifications sont aussi enregistrées automatiquement">💾 Enregistrer</button><button class="btn btn-primary" id="pAdd">＋ Prestation</button></div>
-      <div class="hint" style="margin:-8px 0 14px">Catalogue réutilisable dans les factures et devis (menu « Ajouter une prestation du catalogue »).</div>
+      <div class="page-head"><h2>Prestations</h2><div class="spacer"></div>
+        <div class="filters">
+          <select id="pCat" aria-label="Filtrer par catégorie"><option value="">Toutes les catégories</option>${choix(sheetCats(), lineCat)}</select>
+          <select id="pTyp" aria-label="Filtrer par type"><option value="">Tous les types</option>${choix(sheetTypes(), lineTyp)}</select>
+          <input id="pQ" type="search" placeholder="Rechercher…" aria-label="Rechercher dans le libellé et le détail">
+        </div>
+        <button class="btn" id="pSave" title="Les modifications sont aussi enregistrées automatiquement">💾 Enregistrer</button><button class="btn btn-primary" id="pAdd">＋ Prestation</button></div>
+      <div class="hint" style="margin:-8px 0 14px">Catalogue réutilisable dans les factures et devis (menu « Ajouter une prestation du catalogue »). Pour changer l'ordre, faites glisser une ligne par sa poignée ⠿.</div>
       <div class="panel"><table class="table">
-        <thead><tr><th style="width:24%">Libellé</th><th>Détail</th><th style="width:140px">Unité</th><th style="width:120px" class="r">Prix unit. HT</th><th style="width:210px">Catégorie</th><th style="width:160px">Type</th><th style="width:50px"></th></tr></thead>
-        <tbody id="pBody">${store.prestations.map((p) => `<tr data-p="${p.id}">
+        <thead><tr><th style="width:44px"></th><th style="width:24%">Libellé</th><th>Détail</th><th style="width:140px">Unité</th><th style="width:120px" class="r">Prix unit. HT</th><th style="width:210px">Catégorie</th><th style="width:160px">Type</th><th style="width:50px"></th></tr></thead>
+        <tbody id="pBody"></tbody>
+      </table></div>`;
+    const champs = { cat: $("#pCat"), typ: $("#pTyp"), q: $("#pQ") };
+    const sync = () => { Object.keys(champs).forEach((k) => { prestaFilter[k] = champs[k].value.trim(); }); drawPrestations(); };
+    Object.keys(champs).forEach((k) => {
+      champs[k].value = prestaFilter[k];
+      champs[k].addEventListener(k === "q" ? "input" : "change", sync);
+    });
+    $("#pSave").addEventListener("click", () => saveNow("✓ Prestations enregistrées"));
+    $("#pAdd").addEventListener("click", () => {
+      const p = { id: uid(), libelle: "Nouvelle prestation", detail: "", unite: "forfait", pu: 0 };
+      store.prestations.push(p); save(true);
+      Object.assign(prestaFilter, { cat: "", typ: "", q: "" }); // sinon un filtre pourrait cacher la nouvelle ligne
+      renderPrestations();
+      const el = $(`[data-p="${p.id}"] [data-k="libelle"]`); el.focus(); el.select();
+    });
+    const body = $("#pBody");
+    body.addEventListener("input", (ev) => {
+      const tr = ev.target.closest("[data-p]"); const p = store.prestations.find((x) => x.id === tr.dataset.p);
+      const k = ev.target.dataset.k; p[k] = k === "pu" ? num(ev.target.value) : ev.target.value; save();
+    });
+    body.addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-del]"); if (!b) return;
+      store.prestations = store.prestations.filter((p) => p.id !== b.dataset.del); save(true); drawPrestations();
+    });
+    bindOrdrePrestations(body);
+    sync(); // relit les listes : un filtre dont la valeur n'existe plus revient à « tous »
+  }
+  function drawPrestations() {
+    const body = $("#pBody");
+    body.innerHTML = filteredPrestations().map((p) => `<tr data-p="${p.id}">
+          <td><button class="drag-btn" type="button" title="Glisser pour déplacer la ligne (ou flèches ↑ ↓ du clavier)" aria-label="Déplacer la ligne, avec les flèches haut et bas">⠿</button></td>
           <td><textarea data-k="libelle" rows="1" class="cell-wrap">${esc(p.libelle)}</textarea></td>
           <td><textarea data-k="detail" rows="1" class="cell-wrap">${esc(p.detail)}</textarea></td>
           <td><select data-k="unite">${unitOptions(p.unite)}</select></td>
           <td><input data-k="pu" class="num" type="number" step="1" value="${esc(p.pu)}"></td>
           <td><select data-k="cat">${listOptions(sheetCats(), lineCat(p))}</select></td>
           <td><select data-k="typ">${listOptions(sheetTypes(), lineTyp(p))}</select></td>
-          <td><button class="icon-btn" data-del="${p.id}" title="Supprimer">×</button></td></tr>`).join("") || `<tr><td colspan="7" class="empty">Catalogue vide.</td></tr>`}</tbody>
-      </table></div>`;
-    growAll($("#pBody"));
-    $("#pSave").addEventListener("click", () => saveNow("✓ Prestations enregistrées"));
-    $("#pAdd").addEventListener("click", () => { store.prestations.push({ id: uid(), libelle: "Nouvelle prestation", detail: "", unite: "forfait", pu: 0 }); save(true); renderPrestations(); });
-    $("#pBody").addEventListener("input", (ev) => {
-      const tr = ev.target.closest("[data-p]"); const p = store.prestations.find((x) => x.id === tr.dataset.p);
-      const k = ev.target.dataset.k; p[k] = k === "pu" ? num(ev.target.value) : ev.target.value; save();
+          <td><button class="icon-btn" data-del="${p.id}" title="Supprimer">×</button></td></tr>`).join("")
+      || `<tr><td colspan="8" class="empty">${store.prestations.length ? "Aucune prestation ne correspond aux filtres." : "Catalogue vide."}</td></tr>`;
+    growAll(body);
+  }
+  /* Déplacement d'une ligne, à la souris (poignée) ou au clavier (flèches sur la poignée).
+     On déplace les lignes voisines autour de la ligne tenue, jamais celle-ci : retirée de la page
+     même un instant, elle perdrait la capture de la souris et le focus. */
+  function bindOrdrePrestations(body) {
+    const descendre = (tr) => { const n = tr.nextElementSibling; if (n) tr.before(n); return !!n; };
+    const monter = (tr) => { const p = tr.previousElementSibling; if (p) tr.after(p); return !!p; };
+    /* Reporte la place affichée dans le catalogue : juste après la ligne visible du dessus, ou avant celle du dessous. */
+    const ranger = (tr) => {
+      const l = store.prestations, rang = (x) => l.findIndex((p) => p.id === x.dataset.p);
+      const haut = tr.previousElementSibling, bas = tr.nextElementSibling;
+      const [p] = l.splice(rang(tr), 1);
+      l.splice(haut ? rang(haut) + 1 : rang(bas), 0, p);
+      save(true);
+    };
+    body.addEventListener("keydown", (ev) => {
+      if (!ev.target.closest(".drag-btn") || (ev.key !== "ArrowUp" && ev.key !== "ArrowDown")) return;
+      ev.preventDefault();
+      const tr = ev.target.closest("tr");
+      if ((ev.key === "ArrowUp" ? monter : descendre)(tr)) { ranger(tr); tr.scrollIntoView({ block: "nearest" }); }
     });
-    $$("[data-del]").forEach((b) => b.addEventListener("click", () => { store.prestations = store.prestations.filter((p) => p.id !== b.dataset.del); save(true); renderPrestations(); }));
+    body.addEventListener("pointerdown", (ev) => {
+      const btn = ev.target.closest(".drag-btn"); if (!btn || ev.button) return;
+      const tr = btn.closest("tr"); let y = ev.clientY, bouge = false, frame = 0;
+      const milieu = (x) => { const r = x.getBoundingClientRect(); return r.top + r.height / 2; };
+      const placer = () => {
+        while (tr.nextElementSibling && y > milieu(tr.nextElementSibling)) bouge = descendre(tr);
+        while (tr.previousElementSibling && y < milieu(tr.previousElementSibling)) bouge = monter(tr);
+      };
+      // Près du haut ou du bas de la fenêtre, la page défile pour les longs catalogues.
+      const defiler = () => {
+        const pas = y < 120 ? -10 : y > window.innerHeight - 60 ? 10 : 0;
+        if (pas) { window.scrollBy(0, pas); placer(); }
+        frame = requestAnimationFrame(defiler);
+      };
+      const suivre = (e) => { y = e.clientY; placer(); };
+      btn.setPointerCapture(ev.pointerId);
+      btn.addEventListener("pointermove", suivre);
+      frame = requestAnimationFrame(defiler);
+      // Envoyé dans tous les cas de fin : bouton relâché, geste interrompu, page quittée.
+      btn.addEventListener("lostpointercapture", () => {
+        cancelAnimationFrame(frame); btn.removeEventListener("pointermove", suivre);
+        if (bouge && tr.isConnected) ranger(tr);
+      }, { once: true });
+    });
   }
 
   /* =================== Abonnements (registre) =================== */

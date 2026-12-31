@@ -192,6 +192,14 @@ textarea{resize:vertical; min-height:44px; overflow:hidden}
   width:34px; height:34px; border-radius:7px; cursor:pointer; font-size:17px; line-height:1;
 }
 .icon-btn:hover{border-color:var(--danger)}
+/* Poignée pour changer l'ordre des lignes (prestations) */
+.drag-btn{
+  border:0; background:none; color:var(--muted); width:26px; height:34px; border-radius:7px;
+  cursor:grab; font-size:17px; line-height:1; touch-action:none;
+}
+.drag-btn:hover{color:var(--hc, var(--accent)); background:var(--field)}
+.drag-btn:active{cursor:grabbing}
+.drag-btn:focus-visible{outline:2px solid var(--accent); outline-offset:1px}
 .line-tools{display:flex; flex-wrap:wrap; gap:8px}
 
 /* ====== Tableaux de liste ====== */
