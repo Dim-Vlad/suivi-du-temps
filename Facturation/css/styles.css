@@ -529,6 +529,27 @@ table.fac-lignes .detail.l-remise{color:var(--p-accent); font-weight:600}
 
 /* Champ de tableau qui revient à la ligne (ex. Détail des prestations) */
 .table textarea.cell-wrap{min-height:0; resize:none; line-height:1.4; display:block}
+/* Prestations : groupes repliables */
+.presta-bar{display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:-8px 0 14px}
+.presta-bar .hint{margin:0}
+.presta-grp{margin-bottom:12px}
+details.presta-grp:not([open]) .fold-btn::before{content:"Ouvrir ▾"}
+.grp-nb{font-size:12px; font-weight:600; color:var(--muted); font-variant-numeric:tabular-nums}
+.grp-btn{border:0; background:none; color:var(--muted); width:28px; height:28px; border-radius:7px; cursor:pointer; font-size:15px; line-height:1}
+.grp-btn:hover:not(:disabled){color:var(--hc); background:var(--field)}
+.grp-btn:disabled{opacity:.3; cursor:default}
+.grp-btn:focus-visible,.presta-grp > summary:focus-visible{outline:2px solid var(--accent); outline-offset:1px}
+.grp-foot{padding:10px 12px; border-top:1px solid var(--line)}
+.presta-act{display:flex; gap:6px; justify-content:flex-end}
+/* Liste réduite à une icône : le texte choisi est masqué, les options gardent leur couleur. */
+.table select.vers-groupe{appearance:none; flex:none; width:34px; height:34px; padding:0; border-radius:10px; cursor:pointer; color:transparent;
+  background:var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%237d8499' stroke-width='1.5' stroke-linejoin='round'%3E%3Cpath d='M1.8 3.5h4.4l1.5 1.8h6.5v7.4H1.8z'/%3E%3C/svg%3E") center/17px no-repeat}
+.vers-groupe option{color:var(--ink); background:var(--panel)}
+/* Fenêtre étroite : chaque champ garde une largeur lisible */
+#pListe .cell-wrap{min-width:120px}
+#pListe input.num{min-width:62px}
+#pListe select[data-k]{min-width:74px}
+@media (max-width:1100px){#pListe .table th,#pListe .table td{padding-left:6px; padding-right:6px}}
 /* Charge terminée ou pas encore commencée : ligne estompée */
 .table tr.row-off td{opacity:.55}
 /* Colonne de texte principale d'un tableau : jamais écrasée quand la fenêtre est étroite */

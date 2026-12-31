@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Manuel d'utilisation — DG-Dev Gestion 1.9.1</title>
+<title>Manuel d'utilisation — DG-Dev Gestion 1.12.0</title>
 <style>
   :root {
     --bg: #f6f7fb; --surface: #ffffff; --surface2: #eef0f6; --border: #dde1ec;
@@ -87,7 +87,7 @@
 
 <nav class="toc">
   <div class="brand">DG-Dev Gestion</div>
-  <div class="ver">Manuel d'utilisation — version 1.9.1</div>
+  <div class="ver">Manuel d'utilisation — version 1.12.0</div>
   <a class="l1" href="#intro">1. Présentation</a>
   <a href="#install">Installation</a>
   <a href="#fenetres">Les deux fenêtres</a>
@@ -143,7 +143,7 @@
 
 <h3 id="install">Installation</h3>
 <ol class="steps">
-  <li>Téléchargez <code>DGDevGestion-Setup-1.9.1.exe</code> et double-cliquez dessus.</li>
+  <li>Téléchargez <code>DGDevGestion-Setup-1.12.0.exe</code> et double-cliquez dessus.</li>
   <li>Si Windows affiche « Windows a protégé votre ordinateur », cliquez sur <b>Informations complémentaires</b> puis
   <b>Exécuter quand même</b>. L'application n'est pas signée par un éditeur commercial, mais elle est sans danger.</li>
   <li>Suivez l'assistant. Aucun droit administrateur n'est nécessaire : l'application s'installe pour votre compte uniquement.</li>
@@ -205,7 +205,7 @@ forcer l'enregistrement et à le confirmer.</div>
 <h3 id="f-reglages">Réglages</h3>
 <p>À remplir en premier. Pensez à cliquer sur <span class="ui">💾 Enregistrer</span> (ou <code>Ctrl+S</code>) ; <span class="ui">Annuler</span> revient aux valeurs enregistrées.
 <span class="ui">Tout déplier</span> ouvre toutes les sections, et <span class="ui">📖 Manuel d'utilisation</span> ouvre ce manuel.
-Juste à côté s'affiche la <b>version installée</b> (par exemple « Version 1.9.1 ») : comparez-la à la dernière version publiée pour savoir s'il y a une mise à jour.</p>
+Juste à côté s'affiche la <b>version installée</b> (par exemple « Version 1.12.0 ») : comparez-la à la dernière version publiée pour savoir s'il y a une mise à jour.</p>
 <table>
   <tr><th>Section</th><th>Contenu</th></tr>
   <tr><td>Mon entreprise (émetteur)</td><td>Nom, adresse, SIRET, contact, logo (bouton <span class="ui">Par défaut</span> pour revenir au logo d'origine).</td></tr>
@@ -239,13 +239,24 @@ Juste à côté s'affiche la <b>version installée</b> (par exemple « Version 1
 
 <h3 id="f-prestations">Prestations</h3>
 <p>Le catalogue de vos prestations habituelles : <b>libellé</b>, <b>détail</b>, <b>unité</b>, <b>prix unitaire HT</b>, <b>catégorie</b> et <b>type</b>.
-<span class="ui">＋ Prestation</span> ajoute une ligne. La ligne en cours de modification est mise en couleur.
+<span class="ui">＋ Prestation</span> ouvre une fenêtre pour en créer une ; seul le libellé est obligatoire. La ligne en cours de modification est mise en couleur.
 Dans l'éditeur d'un document, le menu « Ajouter une prestation du catalogue… » insère une prestation en une fois.</p>
 <ul>
   <li><b>Filtrer</b> : les listes en haut de la page n'affichent qu'une <b>catégorie</b>, qu'un <b>type</b>, ou les deux à la fois.</li>
   <li><b>Rechercher</b> : le champ <span class="ui">Rechercher…</span> garde les prestations dont le libellé ou le détail contient le texte saisi, sans tenir compte des majuscules ni des accents.</li>
   <li><b>Changer l'ordre</b> : faites glisser une ligne par sa poignée <span class="ui">⠿</span>, à gauche. Au clavier, sélectionnez la poignée puis utilisez les flèches haut et bas. L'ordre est enregistré, et c'est aussi celui du menu « Ajouter une prestation du catalogue… ».</li>
 </ul>
+<p>Quand le catalogue devient long, rangez-le en <b>groupes</b> repliables. Un groupe sert seulement à l'affichage : il ne change ni les calculs, ni les taux, ni les documents.</p>
+<ul>
+  <li><b>Créer un groupe</b> : <span class="ui">＋ Groupe</span>, puis son nom.</li>
+  <li><b>Ouvrir ou replier</b> : cliquez sur le titre du groupe ; <span class="ui">Tout déplier</span> et <span class="ui">Tout replier</span> agissent sur tous. Les groupes sont repliés au démarrage du logiciel. Le nombre à côté du titre est celui des prestations du groupe.</li>
+  <li><b>Changer une prestation de groupe</b> : cliquez sur l'icône de dossier, au bout de la ligne, et choisissez le groupe. <span class="ui">＋ Nouveau groupe…</span> en crée un et y range la prestation. La poignée <span class="ui">⠿</span> déplace une ligne à l'intérieur de son groupe.</li>
+  <li><b>Ajouter une prestation dans un groupe</b> : <span class="ui">＋ Prestation dans ce groupe</span>, en bas du groupe ouvert. La fenêtre s'ouvre avec ce groupe déjà choisi.</li>
+  <li><b>Classement proposé</b> : avec le bouton <span class="ui">＋ Prestation</span> du haut de la page, le groupe est proposé d'après la <b>catégorie</b> et le <b>type</b>. C'est celui qui contient déjà le plus de prestations de cette catégorie et de ce type. Si aucun n'en contient, c'est « Sans groupe ». Vous pouvez choisir un autre groupe avant d'ajouter.</li>
+  <li><b>Organiser les groupes</b> : dans leur titre, <span class="ui">↑</span> et <span class="ui">↓</span> changent leur ordre, <span class="ui">✎</span> les renomme ou les supprime. Supprimer un groupe ne supprime pas ses prestations : elles passent dans « Sans groupe ».</li>
+</ul>
+<p>Pendant une recherche ou un filtre, les groupes qui contiennent un résultat s'ouvrent d'eux-mêmes, puis reprennent leur état quand vous l'effacez.
+Dans l'éditeur, le menu « Ajouter une prestation du catalogue… » présente les mêmes groupes.</p>
 <p>Une ligne déplacée pendant qu'un filtre est actif se place à côté de la ligne visible voisine ; les lignes masquées gardent leur ordre entre elles.
 <span class="ui">＋ Prestation</span> efface les filtres, pour que la nouvelle ligne soit toujours visible.</p>
 
@@ -407,7 +418,7 @@ Les filtres permettent d'afficher un type (factures, devis, avoirs), une année 
 <ul>
   <li><span class="ui">+ Ligne</span> ajoute une ligne vide : désignation, quantité, unité, prix unitaire HT.</li>
   <li><span class="ui">⏱ Importer des heures</span> reprend les heures du Suivi du temps (voir <a href="#t-facturer">Facturer les heures</a>).</li>
-  <li><b>Ajouter une prestation du catalogue…</b> insère une prestation enregistrée.</li>
+  <li><b>Ajouter une prestation du catalogue…</b> insère une prestation enregistrée. Le menu suit les groupes et l'ordre de l'onglet <a href="#f-prestations">Prestations</a>.</li>
   <li>Chaque ligne peut avoir sa propre <b>remise</b>, en % de la ligne ou en euros.</li>
   <li><b>Catégorie</b> et <b>type de prestation</b> ne sont pas imprimés : ils servent au <a href="#f-suivi">suivi financier</a> (taux URSSAF et impôt).</li>
 </ul>

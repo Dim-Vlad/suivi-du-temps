@@ -259,6 +259,7 @@
         { id: uid(), libelle: "Création de site vitrine", detail: "Conception, intégration, mise en ligne", unite: "forfait", pu: 0 },
         { id: uid(), libelle: "Maintenance mensuelle", detail: "Mises à jour, sauvegardes, support", unite: "mois", pu: 0 }
       ],
+      prestaGroupes: [],  // groupes du catalogue, dans l'ordre d'affichage : [nom] (chaque prestation porte le sien dans « groupe »)
       docs: [],
       sheetQueue: [],
       achats: [],         // registre des achats : { id, date, fournisseur, desc, nature, piece, mode, montant, tva }
@@ -277,6 +278,8 @@
     const def = defaults();
     d.emetteur = Object.assign(def.emetteur, d.emetteur || {});
     d.clients = d.clients || []; d.prestations = d.prestations || []; d.docs = d.docs || [];
+    // Un groupe porté par une prestation existe toujours dans la liste, même si celle-ci manque ou est incomplète.
+    d.prestaGroupes = [...new Set((d.prestaGroupes || []).concat(d.prestations.map((p) => p.groupe)).filter(Boolean))];
     d.sheetQueue = d.sheetQueue || [];
     d.suivi = d.suivi || {};
     d.achats = d.achats || [];
@@ -1018,7 +1021,9 @@
 
     const clientOpts = store.clients.slice().sort((a, b) => a.nom.localeCompare(b.nom))
       .map((c) => `<option value="${c.id}" ${c.id === doc.clientId ? "selected" : ""}>${esc(c.nom)}</option>`).join("");
-    const presta = store.prestations.map((p) => `<option value="${p.id}">${esc(p.libelle)}${p.pu ? " — " + euro(p.pu) + "/" + esc(p.unite) : ""}</option>`).join("");
+    const prestaOpts = (l) => l.map((p) => `<option value="${p.id}">${esc(p.libelle)}${p.pu ? " — " + euro(p.pu) + "/" + esc(p.unite) : ""}</option>`).join("");
+    const presta = !store.prestaGroupes.length ? prestaOpts(store.prestations)
+      : prestaParGroupe(store.prestations).filter((g) => g.items.length).map((g) => `<optgroup label="${esc(g.nom || SANS_GROUPE)}">${prestaOpts(g.items)}</optgroup>`).join("");
 
     app.innerHTML = `
       <div class="page-head sticky no-print">
@@ -1819,6 +1824,89 @@ ${lines}
     return store.prestations.filter((p) => (!f.cat || lineCat(p) === f.cat) && (!f.typ || lineTyp(p) === f.typ)
       && (!q || sansAccents(p.libelle).includes(q) || sansAccents(p.detail).includes(q)));
   }
+  /* Groupes : ils servent seulement à ranger l'affichage (page et menu de l'éditeur). Aucun effet sur les taux ni les documents.
+     Un groupe est désigné par son nom ; « "" » réunit les prestations sans groupe, toujours en dernier. */
+  const SANS_GROUPE = "Sans groupe";
+  const GROUPE_COULEURS = ["teal", "sky", "violet", "sun", "coral", "pink"];
+  const prestaOuverts = new Set(); // groupes dépliés : tout est replié à l'ouverture du logiciel
+  const prestaFiltree = () => !!(prestaFilter.cat || prestaFilter.typ || prestaFilter.q);
+  const prestaParGroupe = (list) => store.prestaGroupes.concat("").map((nom) => ({ nom, items: list.filter((p) => (p.groupe || "") === nom) }));
+  /* Fenêtre pour créer (nom vide) ou modifier un groupe. onSave reçoit le nom choisi. */
+  function openGroupeModal(nom, onSave) {
+    const m = openModal(nom ? "Modifier le groupe" : "Nouveau groupe", `<label for="gNom">Nom du groupe</label><input id="gNom" maxlength="60" autocomplete="off" value="${esc(nom)}">`,
+      `${nom ? `<button class="btn btn-danger" id="gDel">Supprimer</button><span class="spacer"></span>` : ""}<button class="btn" data-close>Annuler</button><button class="btn btn-primary" id="gSave">Enregistrer</button>`);
+    const champ = $("#gNom", m), cle = (t) => sansAccents(t).trim();
+    const valider = () => {
+      const v = champ.value.trim().replace(/\s+/g, " ");
+      if (!v) { notify("Le nom du groupe est obligatoire."); return; }
+      if (cle(v) === cle(SANS_GROUPE) || store.prestaGroupes.some((g) => g !== nom && cle(g) === cle(v))) { notify("Ce nom de groupe est déjà utilisé."); return; }
+      if (nom) {
+        store.prestaGroupes = store.prestaGroupes.map((g) => g === nom ? v : g);
+        store.prestations.forEach((p) => { if (p.groupe === nom) p.groupe = v; });
+        if (prestaOuverts.delete(nom)) prestaOuverts.add(v);
+      } else store.prestaGroupes.push(v);
+      closeModal(); onSave(v); save(true);
+    };
+    $("#gSave", m).addEventListener("click", valider);
+    champ.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); valider(); } });
+    if (nom) $("#gDel", m).addEventListener("click", async () => {
+      const n = store.prestations.filter((p) => p.groupe === nom).length;
+      if (n && !(await ask("Supprimer le groupe « " + nom + " » ?", "Ses prestations ne sont pas supprimées : elles passent dans « " + SANS_GROUPE + " ».", { ok: "Supprimer le groupe", tone: "danger" }))) return;
+      store.prestaGroupes = store.prestaGroupes.filter((g) => g !== nom);
+      store.prestations.forEach((p) => { if (p.groupe === nom) delete p.groupe; });
+      prestaOuverts.delete(nom);
+      save(true); closeModal(); drawPrestations();
+    });
+    champ.focus(); champ.select();
+  }
+  /* Groupes qui contiennent déjà des prestations de cette catégorie et de ce type, le plus fourni d'abord
+     (à égalité, l'ordre de la page). Le classement suit donc le rangement de l'utilisateur, sans règle à paramétrer. */
+  function groupesPour(cat, typ) {
+    return prestaParGroupe(store.prestations.filter((p) => lineCat(p) === cat && lineTyp(p) === typ))
+      .filter((g) => g.nom && g.items.length).sort((a, b) => b.items.length - a.items.length).map((g) => g.nom);
+  }
+  /* Fenêtre de création. Avec un groupe imposé (bouton d'un groupe), la catégorie et le type partent de ceux de sa dernière prestation. */
+  function openPrestaModal(impose, onSave) {
+    const modele = impose ? store.prestations.filter((p) => p.groupe === impose).pop() : { cat: prestaFilter.cat, typ: prestaFilter.typ };
+    const m = openModal("Nouvelle prestation", `
+      <div><label for="np_libelle">Libellé</label><input id="np_libelle" autocomplete="off"></div>
+      <div><label for="np_detail">Détail</label><textarea id="np_detail" rows="2"></textarea></div>
+      <div class="row2">
+        <div><label for="np_cat">Catégorie</label><select id="np_cat">${listOptions(sheetCats(), lineCat(modele))}</select></div>
+        <div><label for="np_typ">Type</label><select id="np_typ">${listOptions(sheetTypes(), lineTyp(modele))}</select></div>
+      </div>
+      <div class="row2">
+        <div><label for="np_unite">Unité</label><select id="np_unite">${unitOptions("forfait")}</select></div>
+        <div><label for="np_pu">Prix unitaire HT</label><input id="np_pu" type="number" step="1" placeholder="0"></div>
+      </div>
+      <div ${store.prestaGroupes.length ? "" : "hidden"}><label for="np_groupe">Groupe</label>
+        <select id="np_groupe">${store.prestaGroupes.concat("").map((g) => `<option value="${esc(g)}">${esc(g || SANS_GROUPE)}</option>`).join("")}</select>
+        <div class="hint" id="np_aide" aria-live="polite"></div></div>`,
+      `<button class="btn" data-close>Annuler</button><button class="btn btn-primary" id="np_save">Ajouter</button>`);
+    const v = (id) => $("#np_" + id, m), groupe = v("groupe"), aide = v("aide");
+    let choisi = !!impose; // un groupe choisi à la main n'est plus remplacé
+    const proposer = () => {
+      if (choisi) return;
+      const [premier, ...autres] = groupesPour(v("cat").value, v("typ").value);
+      groupe.value = premier || "";
+      aide.textContent = !premier ? "Aucun groupe ne contient encore cette catégorie avec ce type. Choisissez-en un si besoin."
+        : "Proposé d'après la catégorie et le type." + (autres.length ? " Autre groupe possible : " + autres.join(", ") + "." : "");
+    };
+    if (impose) groupe.value = impose; else proposer();
+    v("cat").addEventListener("change", proposer);
+    v("typ").addEventListener("change", proposer);
+    groupe.addEventListener("change", () => { choisi = true; aide.textContent = ""; });
+    const valider = () => {
+      const libelle = v("libelle").value.trim();
+      if (!libelle) { notify("Le libellé est obligatoire."); return; }
+      const p = { id: uid(), libelle, detail: v("detail").value.trim(), unite: v("unite").value, pu: num(v("pu").value), cat: v("cat").value, typ: v("typ").value };
+      if (groupe.value) p.groupe = groupe.value;
+      store.prestations.push(p); save(true); closeModal(); onSave(p);
+    };
+    v("save").addEventListener("click", valider);
+    m.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && ev.target.tagName === "INPUT") { ev.preventDefault(); valider(); } });
+    v("libelle").focus();
+  }
   function renderPrestations() {
     // Valeurs des Réglages, plus celles encore portées par des prestations.
     const choix = (list, val) => [...new Set(list.concat(store.prestations.map(val)))].map((v) => `<option>${esc(v)}</option>`).join("");
@@ -1830,11 +1918,9 @@ ${lines}
           <input id="pQ" type="search" placeholder="Rechercher…" aria-label="Rechercher dans le libellé et le détail">
         </div>
         <button class="btn" id="pSave" title="Les modifications sont aussi enregistrées automatiquement">💾 Enregistrer</button><button class="btn btn-primary" id="pAdd">＋ Prestation</button></div>
-      <div class="hint" style="margin:-8px 0 14px">Catalogue réutilisable dans les factures et devis (menu « Ajouter une prestation du catalogue »). Pour changer l'ordre, faites glisser une ligne par sa poignée ⠿.</div>
-      <div class="panel"><table class="table">
-        <thead><tr><th style="width:44px"></th><th style="width:24%">Libellé</th><th>Détail</th><th style="width:140px">Unité</th><th style="width:120px" class="r">Prix unit. HT</th><th style="width:210px">Catégorie</th><th style="width:160px">Type</th><th style="width:50px"></th></tr></thead>
-        <tbody id="pBody"></tbody>
-      </table></div>`;
+      <div class="presta-bar"><div class="hint">Catalogue réutilisable dans les factures et devis (menu « Ajouter une prestation du catalogue »). Pour changer l'ordre, faites glisser une ligne par sa poignée ⠿.</div>
+        <span class="spacer"></span><button class="btn btn-sm" id="pFoldAll" type="button"></button><button class="btn btn-sm" id="pGroupe" type="button">＋ Groupe</button></div>
+      <div id="pListe"></div>`;
     const champs = { cat: $("#pCat"), typ: $("#pTyp"), q: $("#pQ") };
     const sync = () => { Object.keys(champs).forEach((k) => { prestaFilter[k] = champs[k].value.trim(); }); drawPrestations(); };
     Object.keys(champs).forEach((k) => {
@@ -1842,28 +1928,56 @@ ${lines}
       champs[k].addEventListener(k === "q" ? "input" : "change", sync);
     });
     $("#pSave").addEventListener("click", () => saveNow("✓ Prestations enregistrées"));
-    $("#pAdd").addEventListener("click", () => {
-      const p = { id: uid(), libelle: "Nouvelle prestation", detail: "", unite: "forfait", pu: 0 };
-      store.prestations.push(p); save(true);
+    const ajouter = (groupe) => openPrestaModal(groupe, (p) => {
       Object.assign(prestaFilter, { cat: "", typ: "", q: "" }); // sinon un filtre pourrait cacher la nouvelle ligne
+      prestaOuverts.add(p.groupe || "");
       renderPrestations();
-      const el = $(`[data-p="${p.id}"] [data-k="libelle"]`); el.focus(); el.select();
+      $(`[data-p="${p.id}"] [data-k="libelle"]`).focus(); // montre où la ligne a été rangée
+      toast("Prestation ajoutée" + (store.prestaGroupes.length ? " dans « " + (p.groupe || SANS_GROUPE) + " »" : ""));
     });
-    const body = $("#pBody");
+    $("#pAdd").addEventListener("click", () => ajouter(""));
+    $("#pGroupe").addEventListener("click", () => openGroupeModal("", (nom) => { prestaOuverts.add(nom); drawPrestations(); }));
+    $("#pFoldAll").addEventListener("click", () => {
+      const all = $$("details.presta-grp"), ouvrir = !all.every((x) => x.open);
+      all.forEach((x) => { x.open = ouvrir; });
+    });
+    const body = $("#pListe");
+    const prestaDe = (el) => store.prestations.find((x) => x.id === el.closest("[data-p]").dataset.p);
     body.addEventListener("input", (ev) => {
-      const tr = ev.target.closest("[data-p]"); const p = store.prestations.find((x) => x.id === tr.dataset.p);
-      const k = ev.target.dataset.k; p[k] = k === "pu" ? num(ev.target.value) : ev.target.value; save();
+      const k = ev.target.dataset.k; if (!k) return;
+      prestaDe(ev.target)[k] = k === "pu" ? num(ev.target.value) : ev.target.value; save();
+    });
+    body.addEventListener("change", (ev) => {
+      if (!ev.target.matches("[data-vers]")) return;
+      const p = prestaDe(ev.target), choix = ev.target.value;
+      const deplacer = (nom) => {
+        if (nom) p.groupe = nom; else delete p.groupe;
+        store.prestations = store.prestations.filter((x) => x !== p).concat(p); // en dernier dans son nouveau groupe
+        save(true); drawPrestations(); toast("Prestation déplacée dans « " + (nom || SANS_GROUPE) + " »");
+      };
+      if (choix !== "+") return deplacer(choix.slice(1));
+      ev.target.value = "=" + (p.groupe || ""); // la liste garde le groupe actuel si la fenêtre est annulée
+      openGroupeModal("", deplacer);
     });
     body.addEventListener("click", (ev) => {
-      const b = ev.target.closest("[data-del]"); if (!b) return;
-      store.prestations = store.prestations.filter((p) => p.id !== b.dataset.del); save(true); drawPrestations();
+      const b = ev.target.closest("button"); if (!b) return;
+      if (b.dataset.del) { store.prestations = store.prestations.filter((p) => p.id !== b.dataset.del); save(true); drawPrestations(); return; }
+      if (b.dataset.ajout !== undefined) return ajouter(b.dataset.ajout);
+      if (!b.dataset.gact) return;
+      ev.preventDefault(); // un bouton du titre ne replie pas le groupe
+      const l = store.prestaGroupes, i = +b.closest("[data-g]").dataset.g;
+      if (b.dataset.gact === "nom") return openGroupeModal(l[i], drawPrestations);
+      const j = i + (b.dataset.gact === "haut" ? -1 : 1);
+      [l[i], l[j]] = [l[j], l[i]]; save(true); drawPrestations();
+      // Le focus suit le groupe déplacé, sur l'autre flèche s'il est arrivé au bout.
+      const t = $(`[data-g="${j}"]`); (t.querySelector(`[data-gact="${b.dataset.gact}"]:not(:disabled)`) || t.querySelector("[data-gact]:not(:disabled)")).focus();
     });
     bindOrdrePrestations(body);
     sync(); // relit les listes : un filtre dont la valeur n'existe plus revient à « tous »
   }
-  function drawPrestations() {
-    const body = $("#pBody");
-    body.innerHTML = filteredPrestations().map((p) => `<tr data-p="${p.id}">
+  function prestaRow(p) {
+    const groupe = (nom) => `<option value="=${esc(nom)}" ${(p.groupe || "") === nom ? "selected" : ""}>${esc(nom || SANS_GROUPE)}</option>`;
+    return `<tr data-p="${p.id}">
           <td><button class="drag-btn" type="button" title="Glisser pour déplacer la ligne (ou flèches ↑ ↓ du clavier)" aria-label="Déplacer la ligne, avec les flèches haut et bas">⠿</button></td>
           <td><textarea data-k="libelle" rows="1" class="cell-wrap">${esc(p.libelle)}</textarea></td>
           <td><textarea data-k="detail" rows="1" class="cell-wrap">${esc(p.detail)}</textarea></td>
@@ -1871,9 +1985,33 @@ ${lines}
           <td><input data-k="pu" class="num" type="number" step="1" value="${esc(p.pu)}"></td>
           <td><select data-k="cat">${listOptions(sheetCats(), lineCat(p))}</select></td>
           <td><select data-k="typ">${listOptions(sheetTypes(), lineTyp(p))}</select></td>
-          <td><button class="icon-btn" data-del="${p.id}" title="Supprimer">×</button></td></tr>`).join("")
-      || `<tr><td colspan="8" class="empty">${store.prestations.length ? "Aucune prestation ne correspond aux filtres." : "Catalogue vide."}</td></tr>`;
-    growAll(body);
+          <td><div class="presta-act"><select class="vers-groupe" data-vers title="Changer de groupe" aria-label="Changer de groupe">${store.prestaGroupes.concat("").map(groupe).join("")}<option value="+">＋ Nouveau groupe…</option></select>
+            <button class="icon-btn" data-del="${p.id}" title="Supprimer">×</button></div></td></tr>`;
+  }
+  function drawPrestations() {
+    const liste = $("#pListe"), filtre = prestaFiltree(), visibles = filteredPrestations(), nb = store.prestaGroupes.length;
+    const table = (items, vide) => `<table class="table">
+        <thead><tr><th style="width:44px"></th><th style="width:24%">Libellé</th><th>Détail</th><th style="width:140px">Unité</th><th style="width:120px" class="r">Prix unit. HT</th><th style="width:210px">Catégorie</th><th style="width:160px">Type</th><th style="width:96px"></th></tr></thead>
+        <tbody>${items.map(prestaRow).join("") || `<tr><td colspan="8" class="empty">${vide}</td></tr>`}</tbody></table>`;
+    const outils = (i) => `<button class="grp-btn" type="button" data-gact="haut" title="Monter le groupe" aria-label="Monter le groupe" ${i ? "" : "disabled"}>↑</button><button class="grp-btn" type="button" data-gact="bas" title="Descendre le groupe" aria-label="Descendre le groupe" ${i < nb - 1 ? "" : "disabled"}>↓</button><button class="grp-btn" type="button" data-gact="nom" title="Renommer ou supprimer le groupe" aria-label="Renommer ou supprimer le groupe">✎</button>`;
+    const groupe = (g, i) => `<details class="panel fold presta-grp" data-g="${i}" style="--hc:var(--c-${GROUPE_COULEURS[i % GROUPE_COULEURS.length]})" ${filtre || prestaOuverts.has(g.nom) ? "open" : ""}>
+        <summary class="panel-head">${esc(g.nom || SANS_GROUPE)}<span class="grp-nb">${g.items.length}</span><span class="spacer"></span>${g.nom && !filtre ? outils(i) : ""}<span class="fold-btn"></span></summary>
+        ${table(g.items, "Groupe vide.")}
+        ${filtre ? "" : `<div class="grp-foot"><button class="btn btn-sm" type="button" data-ajout="${esc(g.nom)}">＋ Prestation dans ce groupe</button></div>`}</details>`;
+    // Sans groupe créé, ou sans résultat : un seul tableau. Un groupe vide reste affiché, sauf pendant un filtre.
+    liste.innerHTML = !nb || (filtre && !visibles.length)
+      ? `<div class="panel">${table(visibles, store.prestations.length ? "Aucune prestation ne correspond aux filtres." : "Catalogue vide.")}</div>`
+      : prestaParGroupe(visibles).map((g, i) => g.items.length || (g.nom && !filtre) ? groupe(g, i) : "").join("");
+    const all = $$("details.presta-grp", liste), bouton = $("#pFoldAll");
+    const majBouton = () => { bouton.hidden = !all.length; bouton.textContent = all.every((x) => x.open) ? "Tout replier" : "Tout déplier"; };
+    all.forEach((x) => x.addEventListener("toggle", () => {
+      const nom = store.prestaGroupes[+x.dataset.g] || "";
+      // Un filtre ouvre les groupes trouvés sans modifier ceux que l'utilisateur avait dépliés.
+      if (!filtre && x.isConnected) { if (x.open) prestaOuverts.add(nom); else prestaOuverts.delete(nom); }
+      if (x.open) growAll(x); // une zone de texte repliée n'a pas de hauteur : à mesurer une fois visible
+      majBouton();
+    }));
+    majBouton(); growAll(liste);
   }
   /* Déplacement d'une ligne, à la souris (poignée) ou au clavier (flèches sur la poignée).
      On déplace les lignes voisines autour de la ligne tenue, jamais celle-ci : retirée de la page
@@ -2798,7 +2936,7 @@ ${lines}
         <thead><tr><th style="width:18%">Formule</th><th>Contenu</th><th style="width:130px" class="r">Tarif mensuel</th><th style="width:130px" class="r">Heures incluses</th><th style="width:150px" class="r">Tarif heure supplémentaire</th><th style="width:115px">Google et bilan</th><th style="width:50px"></th></tr></thead>
         <tbody id="fBody">${store.formules.map((f) => `<tr data-f="${f.id}">
           <td><textarea data-k="nom" rows="1" class="cell-wrap" aria-label="Formule" placeholder="Nom de la formule">${esc(f.nom)}</textarea></td>
-          <td><textarea data-k="detail" rows="1" class="cell-wrap wide" aria-label="Contenu" placeholder="Ce qui est compris">${esc(f.detail)}</textarea></td>
+          <td><textarea data-k="detail" rows="1" class="cell-wrap" aria-label="Contenu" placeholder="Ce qui est compris">${esc(f.detail)}</textarea></td>
           <td><input data-k="tarif" class="num" type="number" step="1" min="0" aria-label="Tarif mensuel" value="${esc(f.tarif)}"></td>
           <td><input data-k="heures" class="num" type="number" step="0.25" min="0" aria-label="Heures incluses" value="${esc(f.heures)}"></td>
           <td><input data-k="heureSup" class="num" type="number" step="1" min="0" aria-label="Tarif heure supplémentaire" value="${esc(f.heureSup)}"></td>
@@ -3329,7 +3467,7 @@ ${lines}
       }
       store.docs = []; store.achats = []; store.charges = []; store.abonnements = []; store.suiviMensuel = []; store.suivi = {}; store.sheetQueue = [];
       if (!keepClients) store.clients = [];
-      if (!keepPrest) { store.prestations = []; store.formules = []; }
+      if (!keepPrest) { store.prestations = []; store.prestaGroupes = []; store.formules = []; }
       store.lastBackup = new Date().toISOString();
       save(true); closeModal();
       toast("Données effacées : vous repartez à zéro");
