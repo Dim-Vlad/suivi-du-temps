@@ -3,7 +3,7 @@
    Séparé de app.js pour pouvoir être testé seul : node --test tests/*.test.js
    Un mois est un texte « AAAA-MM » : il se compare comme un texte et ne dépend pas du fuseau horaire.
    Une ligne = un abonnement pour un mois :
-   { id, abonnementId, mois, cond, taches, heures, dispo, factureId } et, pour le rapport, commentaire, scores, rapportPdf (voir rapport.js)
+   { id, abonnementId, mois, cond, taches, heures, dispo, factureId } et, pour le rapport, commentaire, scores, rapportPdf (voir rapport.js), controle (voir controles.js)
    ===================================================================== */
 (function (root) {
   "use strict";
@@ -29,7 +29,7 @@
   const conditions = (a) => ({ formule: a.formule || "", tarif: n(a.tarif), heures: n(a.heures), heureSup: n(a.heureSup), paiement: a.paiement, google: !!a.google });
   const ligne = (a, mois, id) => ({ id, abonnementId: a.id, mois, cond: conditions(a), taches: {}, heures: 0, dispo: "", factureId: "" });
   /* Rien n'a encore été saisi : la ligne peut être retirée sans perte. */
-  const vierge = (l) => !Object.values(l.taches).some(Boolean) && !n(l.heures) && (l.dispo === "" || l.dispo == null) && !l.factureId && !l.commentaire && !l.scores && !l.rapportPdf && !l.bilanTrim;
+  const vierge = (l) => !Object.values(l.taches).some(Boolean) && !n(l.heures) && (l.dispo === "" || l.dispo == null) && !l.factureId && !l.commentaire && !l.scores && !l.rapportPdf && !l.bilanTrim && !l.controle;
 
   /* Abonnements qui n'ont pas encore leur ligne pour ce mois. */
   const aPreparer = (abos, lignes, mois) => abos.filter((a) => concerne(a, mois) && !lignes.some((l) => l.abonnementId === a.id && l.mois === mois));

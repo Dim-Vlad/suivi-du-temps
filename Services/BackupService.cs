@@ -23,10 +23,12 @@ public static class BackupService
     public static string DefaultReportDir => Path.Combine(RootDir, "Rapports clients");
 
     // Dossiers choisis dans les réglages de la facturation (vides = dossiers par défaut).
-    private static string? _backupDir, _archiveDir, _reportDir;
+    private static string? _backupDir, _archiveDir, _reportDir, _maintenanceDir;
     public static string BackupDir => string.IsNullOrWhiteSpace(_backupDir) ? DefaultBackupDir : _backupDir;
     public static string ArchiveDir => string.IsNullOrWhiteSpace(_archiveDir) ? DefaultArchiveDir : _archiveDir;
     public static string ReportDir => string.IsNullOrWhiteSpace(_reportDir) ? DefaultReportDir : _reportDir;
+    /// <summary>Dossier « Maintenance des sites », seulement lu ; vide tant qu'il n'est pas choisi.</summary>
+    public static string MaintenanceDir => _maintenanceDir ?? "";
 
     /// <summary>Relit les dossiers choisis (à appeler au démarrage, avant la sauvegarde du jour).</summary>
     public static void LoadFolders(Repository repo)
@@ -36,25 +38,28 @@ public static class BackupService
             _backupDir = repo.GetSetting(SettingKeys.BackupDir);
             _archiveDir = repo.GetSetting(SettingKeys.ArchiveDir);
             _reportDir = repo.GetSetting(SettingKeys.ReportDir);
+            _maintenanceDir = repo.GetSetting(SettingKeys.MaintenanceDir);
         }
         catch { /* base illisible : dossiers par défaut */ }
     }
 
-    /// <summary>Enregistre un dossier choisi (« backups », « archives » ou « rapports ») ; null ou vide = dossier par défaut.</summary>
+    /// <summary>Enregistre un dossier choisi (« backups », « archives », « rapports » ou « maintenance ») ; null ou vide = dossier par défaut (aucun pour la maintenance).</summary>
     public static void SetFolder(Repository repo, string kind, string? dir)
     {
         dir = string.IsNullOrWhiteSpace(dir) ? null : Path.GetFullPath(dir);
         if (dir is not null) Directory.CreateDirectory(dir);
         if (kind == "archives") { repo.SetSetting(SettingKeys.ArchiveDir, dir); _archiveDir = dir; }
         else if (kind == "rapports") { repo.SetSetting(SettingKeys.ReportDir, dir); _reportDir = dir; }
+        else if (kind == "maintenance") { repo.SetSetting(SettingKeys.MaintenanceDir, dir); _maintenanceDir = dir; }
         else { repo.SetSetting(SettingKeys.BackupDir, dir); _backupDir = dir; }
     }
 
-    /// <summary>Dossier utilisé pour une sorte de fichiers (« archives », « rapports », sinon les sauvegardes).</summary>
+    /// <summary>Dossier utilisé pour une sorte de fichiers (« archives », « rapports », « maintenance », sinon les sauvegardes).</summary>
     public static string FolderOf(string? kind) => kind switch
     {
         "archives" => ArchiveDir,
         "rapports" => ReportDir,
+        "maintenance" => MaintenanceDir,
         _ => BackupDir
     };
 

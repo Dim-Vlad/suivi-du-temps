@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Manuel d'utilisation — DG-Dev Gestion 1.12.0</title>
+<title>Manuel d'utilisation — DG-Dev Gestion 1.13.0</title>
 <style>
   :root {
     --bg: #f6f7fb; --surface: #ffffff; --surface2: #eef0f6; --border: #dde1ec;
@@ -87,7 +87,7 @@
 
 <nav class="toc">
   <div class="brand">DG-Dev Gestion</div>
-  <div class="ver">Manuel d'utilisation — version 1.12.0</div>
+  <div class="ver">Manuel d'utilisation — version 1.13.0</div>
   <a class="l1" href="#intro">1. Présentation</a>
   <a href="#install">Installation</a>
   <a href="#fenetres">Les deux fenêtres</a>
@@ -143,7 +143,7 @@
 
 <h3 id="install">Installation</h3>
 <ol class="steps">
-  <li>Téléchargez <code>DGDevGestion-Setup-1.12.0.exe</code> et double-cliquez dessus.</li>
+  <li>Téléchargez <code>DGDevGestion-Setup-1.13.0.exe</code> et double-cliquez dessus.</li>
   <li>Si Windows affiche « Windows a protégé votre ordinateur », cliquez sur <b>Informations complémentaires</b> puis
   <b>Exécuter quand même</b>. L'application n'est pas signée par un éditeur commercial, mais elle est sans danger.</li>
   <li>Suivez l'assistant. Aucun droit administrateur n'est nécessaire : l'application s'installe pour votre compte uniquement.</li>
@@ -205,7 +205,7 @@ forcer l'enregistrement et à le confirmer.</div>
 <h3 id="f-reglages">Réglages</h3>
 <p>À remplir en premier. Pensez à cliquer sur <span class="ui">💾 Enregistrer</span> (ou <code>Ctrl+S</code>) ; <span class="ui">Annuler</span> revient aux valeurs enregistrées.
 <span class="ui">Tout déplier</span> ouvre toutes les sections, et <span class="ui">📖 Manuel d'utilisation</span> ouvre ce manuel.
-Juste à côté s'affiche la <b>version installée</b> (par exemple « Version 1.12.0 ») : comparez-la à la dernière version publiée pour savoir s'il y a une mise à jour.</p>
+Juste à côté s'affiche la <b>version installée</b> (par exemple « Version 1.13.0 ») : comparez-la à la dernière version publiée pour savoir s'il y a une mise à jour.</p>
 <table>
   <tr><th>Section</th><th>Contenu</th></tr>
   <tr><td>Mon entreprise (émetteur)</td><td>Nom, adresse, SIRET, contact, logo (bouton <span class="ui">Par défaut</span> pour revenir au logo d'origine).</td></tr>
@@ -320,7 +320,7 @@ Rien n'est émis ni envoyé : relisez chaque brouillon, puis cliquez sur <span c
 <div class="note">Changer le tarif d'un abonnement met à jour le mois en cours et les suivants tant qu'aucune facture n'y est reliée. Les mois passés gardent leurs conditions.</div>
 <h4 id="f-abo-rapport">Rapport du mois</h4>
 <p><span class="ui">Rapport du mois</span>, sous le nom du client, ouvre le rapport à lui remettre : travaux <b>cochés</b>, site en ligne, notes de qualité du site, heures de modification,
-fiche Google si elle est comprise, et votre commentaire. L'encadré orange liste ce qui manque ; <b>ce qui manque n'apparaît pas dans le PDF</b>.</p>
+<a href="#f-abo-controles">contrôles techniques</a>, fiche Google si elle est comprise, et votre commentaire. L'encadré orange liste ce qui manque ; <b>ce qui manque n'apparaît pas dans le PDF</b>.</p>
 <ul>
   <li><span class="ui">Mesurer le site</span> demande à Google PageSpeed quatre notes sur 100, sur la version mobile (performance, accessibilité, bonnes pratiques, SEO), et le temps d'affichage du contenu principal.
   Il faut une clé gratuite (voir ci-dessous) et l'adresse du site dans la fiche de l'abonnement.</li>
@@ -334,6 +334,15 @@ fiche Google si elle est comprise, et votre commentaire. L'encadré orange liste
   Un client incomplet est laissé de côté, avec la raison. Restez sur l'écran jusqu'à la fin.</li>
 </ul>
 <p>Rien n'est envoyé au client : le PDF se joint au mail « Rapport du mois » (tout seul avec les <a href="#f-abo-gmail">brouillons Gmail</a>). Une fois le mail parti, cochez <b>Rapport envoyé</b> dans le suivi.</p>
+<h4 id="f-abo-controles">Contrôles techniques</h4>
+<p>L'outil « Maintenance des sites » contrôle les sites le 5 du mois, même si DG-Dev Gestion est fermé. Ses résultats sont repris au démarrage, puis toutes les heures, dans le suivi du <b>mois précédent</b> :
+le contrôle du 5 février complète janvier.</p>
+<ul>
+  <li><b>À régler une fois</b> : Réglages › Rapports mensuels › <b>Dossier « Maintenance des sites »</b>. L'adresse du site doit être remplie dans la fiche de l'abonnement : c'est elle qui relie le contrôle au client.</li>
+  <li><b>Mises à jour</b> et <b>Surveillance</b> sont cochées quand le contrôle les a vérifiées. Sinon, la raison s'affiche sous les tâches. Une case que vous décochez le reste.</li>
+  <li><b>Restent à remplir</b> : sauvegardes, heures utilisées, fiche Google, bilan trimestriel et site en ligne. Sans taux saisi, le rapport affiche celui des relevés quotidiens.</li>
+  <li>Le rapport reçoit la <b>Synthèse</b> (indice de santé, points conformes, à surveiller, actions requises) et une partie « Contrôles techniques ». Une fois le PDF créé ou « Rapport envoyé » coché, un nouveau contrôle ne les change plus.</li>
+</ul>
 <p><b>Obtenir la clé PageSpeed</b> (une seule fois) :</p>
 <ol>
   <li>Ouvrez <code>console.cloud.google.com</code> avec votre compte Google et créez un projet, par exemple « DG-Dev Gestion ».</li>

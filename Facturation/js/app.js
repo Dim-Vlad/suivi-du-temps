@@ -266,7 +266,7 @@
       charges: [],        // charges de fonctionnement : { id, libelle, fournisseur, cat, freq, montant, debut, fin }
       formules: defaultFormules(), // grille des abonnements : { id, nom, tarif, heures, heureSup, detail, google }
       abonnements: [],    // registre : { id, clientId, formuleId, formule, statut, tarif, heures, heureSup, paiement, debut, fin, site, moisOffert, rappelLe, suspenduLe, repriseLe, google, notes }
-      suiviMensuel: [],   // une ligne par abonnement et par mois : { id, abonnementId, mois: "AAAA-MM", cond, taches, heures, dispo, factureId, brouillons: { modèle: { date, facture } } }
+      suiviMensuel: [],   // une ligne par abonnement et par mois : { id, abonnementId, mois: "AAAA-MM", cond, taches, heures, dispo, factureId, brouillons: { modèle: { date, facture } }, controle (voir controles.js) }
       mails: {},          // modèles de mails modifiés seulement : { idDuModele: { objet, message } } (textes d'origine dans mails.js)
       suivi: {},          // par année : { vl, reserve, report, vire: [12 montants] }
       lastBackup: null
@@ -2269,6 +2269,18 @@ ${lines}
     if (nb) save(true);
     return nb;
   }
+  /* Reprend les contrôles mensuels déjà faits sur les sites. Renvoie le nombre de lignes mises à jour.
+     Dossier non choisi ou illisible : rien ne change, le suivi se remplit à la main. */
+  const enSaisie = () => { const el = document.activeElement; return !!el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName); };
+  async function reprendreControles() {
+    if (!EMBEDDED) return 0;
+    const controles = await rpc("maintenance");
+    // Un rapport en cours de création ou de saisie ne change pas sous vos yeux : reprise au passage suivant.
+    if ($("#rpEtape") || (enSaisie() && /^#\/rapport/.test(location.hash))) return 0;
+    const nb = store.suiviMensuel.filter((l) => { const a = smAbo(l); return a && Controles.integrer(l, Controles.trouver(controles, a.site, l.mois)); }).length;
+    if (nb) save(true);
+    return nb;
+  }
   /* Après la modification d'un abonnement : les lignes du mois en cours et des suivants prennent les nouvelles
      conditions tant qu'aucune facture n'y est liée ; une ligne restée vide disparaît si le contrat ne court plus. */
   function majSuivi(a) {
@@ -2391,7 +2403,7 @@ ${lines}
           return `<tr data-sm="${l.id}">
           <td><b>${esc(nom(l))}</b><div class="sub">${esc(l.cond.formule || "—")}</div><button class="btn btn-sm btn-mail" type="button" data-smmail>Préparer un mail</button><a class="btn btn-sm btn-mail" href="#/rapport/${l.id}">Rapport du mois</a>${l.rapportPdf ? `<div class="sub">PDF créé le ${rapFrDate(l.rapportPdf.date)}</div>` : ""}${gmHtml(l)}</td>
           <td data-etat>${smEtatHtml(c)}</td>
-          <td><div class="sm-taches">${t.map((k) => tache(l, k)).join("")}</div></td>
+          <td><div class="sm-taches">${t.map((k) => tache(l, k)).join("")}</div>${l.controle ? `<div class="sub">Site contrôlé le ${rapFrDate(l.controle.date)}${l.controle.raisonMaj ? " : " + esc(l.controle.raisonMaj) : ""}</div>` : ""}</td>
           <td><input data-k="heures" class="num" type="number" step="0.25" min="0" aria-label="Heures utilisées" value="${esc(l.heures || "")}" placeholder="0"><div class="sub" data-sup>${smSupHtml(l)}</div></td>
           <td><input data-k="dispo" class="num" type="number" step="0.01" min="0" max="100" aria-label="Site en ligne, en pourcentage du mois" title="Part du mois où le site du client a été en ligne, à relever dans Uptime Kuma" value="${esc(l.dispo)}" placeholder="99,9"></td>
           <td><div data-due>${smFactHtml(c)}</div><select data-k="factureId" aria-label="Facture liée" ${c.fact.due || c.doc ? "" : "hidden"}><option value="">Relier une facture…</option>${smOptions(l, c)}</select></td></tr>`;
@@ -2472,40 +2484,56 @@ ${lines}
   const rapNom = (a) => (getClient(a.clientId) || {}).nom || "";
   /* Ligne du même abonnement trois mois plus tôt : sert à comparer le bilan trimestriel. */
   const rapPrecedent = (l) => store.suiviMensuel.find((x) => x.abonnementId === l.abonnementId && x.mois === SuiviMois.moisPlus(l.mois, -3)) || null;
+  /* En-tête commun à tous les clients, le même que dans l'outil « Maintenance des sites » (lib/report.js).
+     Seule la ligne sous le titre change de contenu : client, site, mois. Sans contrôle technique, pas de synthèse. */
+  function rapEntete(l, a, ct) {
+    const s = ct && ct.synthese, url = Rapport.adresse(a.site), site = url ? new URL(url).hostname.replace(/^www\./, "") : a.site;
+    const jourLong = (d) => new Date(d).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+    const jour = (d) => new Date(d).toLocaleDateString("fr-FR");
+    const [an, mo] = l.mois.split("-").map(Number), p = (s && s.periode) || { du: new Date(an, mo - 1, 1), au: new Date(an, mo, 0) };
+    const fait = ct ? ct.date : ((l.rapportPdf && l.rapportPdf.date) || todayISO()) + "T12:00";
+    const meta = (lbl, v) => `<div><span>${lbl}</span><b>${esc(v)}</b></div>`;
+    const tuile = (v, lbl, c) => `<div class="rap-tuile"><div class="rap-tv ${c}">${v}</div><div class="rap-tl">${lbl}</div></div>`;
+    const mesures = s ? [`${s.total} contrôles réalisés`, s.pages ? `${s.pages} page${s.pages > 1 ? "s testées" : " testée"}` : "", s.tempsMoyen ? `temps de réponse moyen ${s.tempsMoyen} ms` : ""].filter(Boolean).join(" · ") : "";
+    return `<div class="rap-entete">
+        <div><h1>Compte rendu de maintenance</h1>
+          <div class="rap-sous">${esc([rapNom(a), site, moisLabel(l.mois).replace(/^./, (x) => x.toUpperCase())].filter(Boolean).join(" · "))}</div></div>
+        <img src="${esc(store.emetteur.logo || DEFAULT_LOGO)}" alt="">
+      </div>
+      <div class="rap-meta">${meta("Référence", Controles.reference(l, a.site))}${meta(ct ? "Date du contrôle" : "Date du rapport", jourLong(fait))}${meta("Période couverte", jour(p.du) + " – " + jour(p.au))}${meta("Formule", (l.cond.formule || "").replace(/^Abonnement\s+/i, "") || "—")}</div>
+      ${s ? `<section class="rap-synthese"><h2>Synthèse</h2>
+        <div class="rap-tuiles">
+          <div class="rap-tuile rap-score"><div class="rap-tv">${s.score}<small>/100</small></div><div class="rap-tl">Indice de santé du site</div>
+            <div class="rap-etat">${s.etat}</div>${s.precedent ? `<div class="rap-evol">Mois précédent : ${s.precedent.critique} critique(s), ${s.precedent.attention} à surveiller</div>` : ""}</div>
+          ${tuile(s.ok, "Points conformes", "rap-v-ok")}${tuile(s.attention, "À surveiller", "rap-v-attention")}${tuile(s.critique, "Actions requises", "rap-v-critique")}
+        </div>
+        <p>${mesures}.</p></section>` : ""}`;
+  }
   function rapportHTML(l) {
-    const a = smAbo(l), e = store.emetteur, r = Rapport.contenu(l, rapPrecedent(l)), s = r.scores, url = Rapport.adresse(a.site), b = r.bilan;
+    const a = smAbo(l), e = store.emetteur, r = Rapport.contenu(l, rapPrecedent(l)), ct = Controles.contenu(l), s = r.scores, b = r.bilan;
     const MOTS = { bon: "Bon", moyen: "À améliorer", faible: "Faible" };
     const note = (lbl, val, niv, pct) => `<div class="rap-note rap-${niv}"><div class="rap-val">${val}</div><div class="rap-barre"><i style="width:${pct}%"></i></div><b>${lbl}</b><span>${MOTS[niv]}</span></div>`;
     const bloc = (titre, html) => (html ? `<section class="rap-bloc"><h3>${titre}</h3>${html}</section>` : "");
+    const NIVEAUX = { ok: "", attention: "rap-moyen", critique: "rap-faible", info: "rap-info" };
+    const resultat = (x) => `<li class="${NIVEAUX[x.statut]}">${esc(x.titre)}${x.detail ? ` : <span>${esc(x.detail)}</span>` : ""}${x.items.length && x.statut !== "ok" ? `<br><span>${x.items.map(esc).join("<br>")}</span>` : ""}</li>`;
+    const majs = (titre, fait) => { const x = ct.actions.filter((y) => y.fait === fait); return x.length ? `<div class="rap-controle"><b>${titre}</b><ul>${x.map((y) => `<li class="${fait ? "" : "rap-info"}">${esc(y.texte)}</li>`).join("")}</ul></div>` : ""; };
     return `<div class="facture rapport">
-      <div class="fac-top">
-        <div class="fac-emetteur">
-          <img class="fac-logo" src="${esc(e.logo || DEFAULT_LOGO)}" alt="">
-          <div class="fac-club">${esc(e.nom || "Votre nom EI")}</div>
-          ${e.tagline ? `<div class="fac-tagline">${esc(e.tagline)}</div>` : ""}
-          <div class="meta">${esc([e.tel ? "Tél. " + e.tel : "", e.email, e.site].filter(Boolean).join("\n"))}</div>
-        </div>
-        <div class="fac-title">
-          <h2>Rapport mensuel</h2>
-          <div class="fac-num">${esc(moisLabel(l.mois).replace(/^./, (x) => x.toUpperCase()))}</div>
-          <div class="fac-client"><div class="box">
-            <div class="lbl">Client</div><div class="nom">${esc(rapNom(a) || "—")}</div>
-            <div class="adr">${esc([url ? new URL(url).hostname.replace(/^www\./, "") : a.site, l.cond.formule ? "Formule " + l.cond.formule : ""].filter(Boolean).join("\n"))}</div>
-          </div></div>
-        </div>
-      </div>
+      ${rapEntete(l, a, ct)}
       ${bloc("Travaux réalisés", r.travaux.length ? `<ul class="rap-liste">${r.travaux.map((t) => `<li>${t}</li>`).join("")}</ul>` : "")}
       ${bloc("Disponibilité du site", r.dispo ? `<p>Votre site a été en ligne <b>${r.dispo}</b> du mois.</p>` : "")}
       ${bloc("Qualité du site", s ? `<div class="rap-notes">${Rapport.NOTES.map(([k, , lbl]) => note(lbl, `${s[k]}<small>/100</small>`, Rapport.niveau(s[k]), s[k])).join("")}</div>
         <p>Le contenu principal de la page d'accueil s'affiche en <b>${String(s.lcp).replace(".", ",")} s</b> sur mobile (${MOTS[Rapport.niveauLcp(s.lcp)].toLowerCase()} ; Google recommande 2,5 s au plus).</p>
         <p class="rap-source">Mesuré avec Google PageSpeed Insights, version mobile, le ${rapFrDate(s.date)}. Les notes peuvent varier de quelques points d'une mesure à l'autre.</p>` : "")}
+      ${bloc("Contrôles techniques", ct ? `<p class="rap-source">Contrôle du site fait le ${rapFrDate(ct.date)}.</p>
+        ${majs("Mises à jour effectuées", true)}${majs("Mises à jour prêtes, bientôt en ligne", false)}
+        ${ct.sections.map((x) => `<div class="rap-controle"><b>${esc(x.titre)}</b><ul>${x.resultats.map(resultat).join("")}</ul></div>`).join("")}` : "")}
       ${bloc("Modifications demandées", `<p>${esc(r.heures)}</p>`)}
       ${bloc("Fiche Google", r.google ? `<p>${esc(r.google)}</p>` : "")}
       ${bloc("Bilan du trimestre", b ? `<p>Résultats de votre fiche Google ${/^[aeiou]/.test(b.periode) ? "d'" : "de "}${esc(b.periode)}${b.compare ? ", comparés au trimestre précédent" : ""}.</p>
         ${b.chiffres.length ? `<div class="rap-bilan">${b.chiffres.map((c) => `<div class="rap-chiffre"><div class="rap-val">${esc(c.val)}</div><b>${esc(c.lbl)}</b>${c.evol ? `<span class="${c.hausse ? "rap-hausse" : c.baisse ? "rap-baisse" : ""}">${esc(c.evol)}</span>` : ""}</div>`).join("")}</div>` : ""}
         ${b.recommandations.length ? `<p><b>Recommandations pour le trimestre à venir</b></p><ul class="rap-reco">${b.recommandations.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}` : "")}
       ${bloc("Commentaire", r.commentaire ? `<p class="rap-com">${esc(r.commentaire)}</p>` : "")}
-      <div class="fac-mentions">${esc([e.nom, "Entrepreneur individuel", e.siret ? "SIRET " + e.siret : "", e.site].filter(Boolean).join(" — "))}</div>
+      <div class="fac-mentions">${esc([e.nom, "Entrepreneur individuel", e.siret ? "SIRET " + e.siret : ""].filter(Boolean).join(" — ") + "\n" + [e.tel ? "Tél. " + e.tel : "", e.email, e.site].filter(Boolean).join(" · "))}</div>
     </div>`;
   }
   /* Interroge Google puis enregistre les notes dans la ligne du mois. */
@@ -2918,12 +2946,15 @@ ${lines}
 
   /* Au démarrage puis toutes les heures : le nouveau mois se prépare même si l'application reste ouverte. */
   function lancerSuiviAuto() {
-    preparerAuto();
-    setInterval(() => {
-      if (!preparerAuto()) return;
-      const el = document.activeElement, saisie = el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
-      if (!saisie && !$("#modalRoot").innerHTML && /^#\/abonnements/.test(location.hash)) renderAbonnements();
-    }, 36e5);
+    const passer = async () => {
+      const nb = preparerAuto();
+      if (!(nb + await reprendreControles().catch(() => 0))) return;
+      if (enSaisie() || $("#modalRoot").innerHTML || $("#rpEtape")) return;
+      if (/^#\/abonnements/.test(location.hash)) renderAbonnements();
+      else if (/^#\/rapport/.test(location.hash)) route();
+    };
+    passer();
+    setInterval(passer, 36e5);
   }
 
   /* Grille des formules : sous les abonnements, modifiable en ligne comme les prestations. */
@@ -3260,7 +3291,9 @@ ${lines}
           <details class="panel fold" data-fold="rapports" ${foldsOpen.has("rapports") ? "open" : ""}><summary class="panel-head">Rapports mensuels<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
             ${EMBEDDED ? `
             <div><label for="s_psKey">Clé Google PageSpeed</label><div class="mail-ligne"><input id="s_psKey" type="password" autocomplete="off" spellcheck="false"><button class="btn" id="s_psSave" type="button">Enregistrer la clé</button><button class="btn" id="s_psDel" type="button" hidden>Retirer</button></div>
-            <div class="hint"><b id="s_psInfo">…</b> Elle sert à mesurer les sites de vos clients et se crée gratuitement dans Google Cloud : la marche à suivre est dans le manuel. Windows la chiffre pour votre compte ; elle n'est jamais réaffichée ni exportée.</div></div>` : `
+            <div class="hint"><b id="s_psInfo">…</b> Elle sert à mesurer les sites de vos clients et se crée gratuitement dans Google Cloud : la marche à suivre est dans le manuel. Windows la chiffre pour votre compte ; elle n'est jamais réaffichée ni exportée.</div></div>
+            <div class="folder-line"><div><label>Dossier « Maintenance des sites »</label><code id="s_mtDir">…</code></div><button class="btn btn-sm" id="s_mtPick" type="button">Changer…</button><button class="btn btn-sm" id="s_mtDef" type="button">Retirer</button></div>
+            <div class="hint">Les contrôles faits le 5 du mois y sont lus au démarrage, puis toutes les heures. Ils cochent « Mises à jour » et « Surveillance » quand tout est vérifié, et ajoutent la partie « Contrôles techniques » au rapport du mois précédent.</div>` : `
             <div class="hint">La mesure des sites et le classement des rapports fonctionnent seulement dans DG-Dev Gestion.</div>`}
           </div></details>
           <details class="panel fold" data-fold="sauvegarde" ${foldsOpen.has("sauvegarde") ? "open" : ""}><summary class="panel-head">Sauvegarde &amp; archives<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
@@ -3369,18 +3402,26 @@ ${lines}
         $("#s_bkDir").textContent = b.backupDir; $("#s_arDir").textContent = b.archiveDir;
         $("#s_bkDef").disabled = !!b.backupDefault; $("#s_arDef").disabled = !!b.archiveDefault;
         $("#s_raDir").textContent = b.reportDir; $("#s_raDef").disabled = !!b.reportDefault; cleUI(b.pageSpeed); gmUI(b.gmail);
+        $("#s_mtDir").textContent = b.maintenanceDir || "Aucun dossier choisi"; $("#s_mtDef").disabled = !b.maintenanceDir;
       }).catch(() => { $("#s_bkInfo").textContent = ""; });
       info();
       $("#s_bkNow").addEventListener("click", () => { save(true); rpc("backupNow").then(() => { toast("Base sauvegardée"); info(); }).catch((err) => notify("Sauvegarde impossible : " + err.message)); });
       $("#s_bkOpen").addEventListener("click", () => rpc("openFolder", { kind: "backups" }));
       $("#s_arOpen").addEventListener("click", () => rpc("openFolder", { kind: "archives" }));
       const pick = (kind, reset) => rpc(reset ? "resetFolder" : "chooseFolder", { kind }).then((dir) => {
+        if (kind === "maintenance" && dir !== null) {
+          info();
+          if (!dir) { toast("Dossier retiré"); return; }
+          return reprendreControles().then((nb) => toast(nb ? nb + (nb > 1 ? " contrôles repris" : " contrôle repris") + " dans le suivi" : "Dossier enregistré : aucun nouveau contrôle à reprendre"));
+        }
         if (!dir) return;
         toast(({ archives: "Archives PDF", rapports: "Rapports" }[kind] || "Sauvegardes") + " : " + dir); info();
       }).catch((err) => notify("Dossier impossible à utiliser : " + err.message));
       $("#s_bkPick").addEventListener("click", () => pick("backups"));
       $("#s_arPick").addEventListener("click", () => pick("archives"));
       $("#s_raPick").addEventListener("click", () => pick("rapports"));
+      $("#s_mtPick").addEventListener("click", () => pick("maintenance"));
+      $("#s_mtDef").addEventListener("click", () => pick("maintenance", true));
       $("#s_raDef").addEventListener("click", () => pick("rapports", true));
       $("#s_bkDef").addEventListener("click", () => pick("backups", true));
       $("#s_arDef").addEventListener("click", () => pick("archives", true));
