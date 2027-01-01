@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Manuel d'utilisation — DG-Dev Gestion 1.13.0</title>
+<title>Manuel d'utilisation — DG-Dev Gestion 1.14.0</title>
 <style>
   :root {
     --bg: #f6f7fb; --surface: #ffffff; --surface2: #eef0f6; --border: #dde1ec;
@@ -87,7 +87,7 @@
 
 <nav class="toc">
   <div class="brand">DG-Dev Gestion</div>
-  <div class="ver">Manuel d'utilisation — version 1.13.0</div>
+  <div class="ver">Manuel d'utilisation — version 1.14.0</div>
   <a class="l1" href="#intro">1. Présentation</a>
   <a href="#install">Installation</a>
   <a href="#fenetres">Les deux fenêtres</a>
@@ -143,7 +143,7 @@
 
 <h3 id="install">Installation</h3>
 <ol class="steps">
-  <li>Téléchargez <code>DGDevGestion-Setup-1.13.0.exe</code> et double-cliquez dessus.</li>
+  <li>Téléchargez <code>DGDevGestion-Setup-1.14.0.exe</code> et double-cliquez dessus.</li>
   <li>Si Windows affiche « Windows a protégé votre ordinateur », cliquez sur <b>Informations complémentaires</b> puis
   <b>Exécuter quand même</b>. L'application n'est pas signée par un éditeur commercial, mais elle est sans danger.</li>
   <li>Suivez l'assistant. Aucun droit administrateur n'est nécessaire : l'application s'installe pour votre compte uniquement.</li>
@@ -205,7 +205,7 @@ forcer l'enregistrement et à le confirmer.</div>
 <h3 id="f-reglages">Réglages</h3>
 <p>À remplir en premier. Pensez à cliquer sur <span class="ui">💾 Enregistrer</span> (ou <code>Ctrl+S</code>) ; <span class="ui">Annuler</span> revient aux valeurs enregistrées.
 <span class="ui">Tout déplier</span> ouvre toutes les sections, et <span class="ui">📖 Manuel d'utilisation</span> ouvre ce manuel.
-Juste à côté s'affiche la <b>version installée</b> (par exemple « Version 1.13.0 ») : comparez-la à la dernière version publiée pour savoir s'il y a une mise à jour.</p>
+Juste à côté s'affiche la <b>version installée</b> (par exemple « Version 1.14.0 ») : comparez-la à la dernière version publiée pour savoir s'il y a une mise à jour.</p>
 <table>
   <tr><th>Section</th><th>Contenu</th></tr>
   <tr><td>Mon entreprise (émetteur)</td><td>Nom, adresse, SIRET, contact, logo (bouton <span class="ui">Par défaut</span> pour revenir au logo d'origine).</td></tr>
@@ -216,7 +216,9 @@ Juste à côté s'affiche la <b>version installée</b> (par exemple « Version 1
       Les valeurs proposées sont indicatives : vérifiez-les sur urssaf.fr.</td></tr>
   <tr><td>Facture électronique</td><td>Nom et adresse de votre <b>plateforme agréée</b>, à remplir une fois choisie. <span class="ui">Ouvrir</span> l'affiche dans le navigateur
       (voir <a href="#f-pdf">PDF et Factur-X</a>).</td></tr>
-  <tr><td>Sauvegarde &amp; archives</td><td>Dossier des sauvegardes, dossier des archives Devis, Factures et Avoirs (PDF), dossier des rapports mensuels, sauvegarde immédiate, export et restauration JSON, remise à zéro
+  <tr><td>Rapports mensuels</td><td>Clé Google PageSpeed et dossier « Maintenance des sites » : les contrôles y sont lus et les rapports PDF rangés chez chaque client
+      (voir <a href="#f-abo-rapport">Rapport du mois</a>).</td></tr>
+  <tr><td>Sauvegarde &amp; archives</td><td>Dossier des sauvegardes, dossier des archives Devis, Factures et Avoirs (PDF), sauvegarde immédiate, export et restauration JSON, remise à zéro
       (voir <a href="#donnees">Données et sauvegardes</a>).</td></tr>
 </table>
 
@@ -329,7 +331,8 @@ Rien n'est émis ni envoyé : relisez chaque brouillon, puis cliquez sur <span c
   Le rapport les affiche dans une section « Bilan du trimestre », avec l'évolution par rapport au bilan saisi trois mois plus tôt. Une case vide n'apparaît pas ;
   tant que rien n'est rempli, le rapport est signalé incomplet.</li>
   <li><b>Commentaire</b> : il apparaît dans le rapport et dans le mail « Rapport du mois ».</li>
-  <li><span class="ui">📄 Enregistrer en PDF</span> range le fichier dans le dossier des rapports, un sous-dossier par mois (<code>2026-12</code>). Recommencer remplace le fichier. <span class="ui">Ouvrir le PDF</span> le rouvre.</li>
+  <li><span class="ui">📄 Enregistrer en PDF</span> range le fichier dans le dossier du client : <code>Maintenance des sites\client\RAPPORTS</code>. Le client est reconnu à l'adresse de son site, sinon à son nom ; s'il n'a pas encore de dossier, il est créé.
+  Tant que le dossier « Maintenance des sites » n'est pas choisi, le fichier va dans <code>Documents\DG-Dev Gestion\Rapports clients</code>, un sous-dossier par mois. Recommencer remplace le fichier. <span class="ui">Ouvrir le PDF</span> le rouvre.</li>
   <li><span class="ui">Générer les rapports</span>, en haut du suivi, mesure les sites et crée d'un coup les PDF du mois affiché, sauf ceux dont « Rapport envoyé » est coché.
   Un client incomplet est laissé de côté, avec la raison. Restez sur l'écran jusqu'à la fin.</li>
 </ul>
@@ -351,8 +354,7 @@ le contrôle du 5 février complète janvier.</p>
   <li>Dans les restrictions de la clé, limitez-la à « PageSpeed Insights API » : même perdue, elle ne servira à rien d'autre.</li>
   <li>Collez-la dans Réglages › <b>Rapports mensuels</b>, puis <span class="ui">Enregistrer la clé</span>.</li>
 </ol>
-<div class="note"><b>Retrouver les rapports dans Google Drive</b> : installez Google Drive pour ordinateur, puis choisissez dans Réglages › Sauvegarde &amp; archives › « Dossier des rapports mensuels » un dossier de votre Drive,
-par exemple <code>Gestion\Rapports clients</code>. Drive envoie ensuite les PDF tout seul.</div>
+<div class="note"><b>Retrouver les rapports dans Google Drive</b> : installez Google Drive pour ordinateur, puis ajoutez le dossier « Maintenance des sites » aux dossiers de l'ordinateur à synchroniser, dans les préférences de Drive. Les PDF y sont ensuite envoyés tout seuls.</div>
 <h4 id="f-abo-mails">Préparer un mail</h4>
 <p><span class="ui">Préparer un mail</span>, sous le nom du client, ouvre un texte déjà rempli avec les données du contrat, du mois et de la facture reliée.
 Relisez-le, puis cliquez sur <span class="ui">Créer le brouillon Gmail</span>, ou copiez l'<b>adresse</b>, l'<b>objet</b> et le <b>message</b> dans votre messagerie. <b>Rien n'est envoyé depuis le logiciel.</b></p>

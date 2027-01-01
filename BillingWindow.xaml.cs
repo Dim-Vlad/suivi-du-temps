@@ -212,7 +212,7 @@ public partial class BillingWindow : Window
                 "archivePdf" => await ArchivePdfAsync((string?)p["title"] ?? "document", (string?)p["year"] ?? "", (string?)p["xml"]),
                 "pageSpeedKey" => SetPageSpeedKey((string?)p["key"]),
                 "pageSpeed" => await PageSpeedService.MeasureAsync(_repo, (string?)p["url"]),
-                "reportPdf" => await ReportPdfAsync((string?)p["title"] ?? "rapport", (string?)p["month"] ?? ""),
+                "reportPdf" => await ReportPdfAsync(p),
                 "gmailAccount" => await SetGmailAccountAsync((string?)p["user"], (string?)p["password"]),
                 "gmailDraft" => await GmailDraftAsync(p),
                 "maintenance" => MaintenanceService.Read(BackupService.MaintenanceDir),
@@ -343,14 +343,18 @@ public partial class BillingWindow : Window
         return path;
     }
 
-    /// <summary>Rapport mensuel affiché, enregistré sans question dans Rapports clients\AAAA-MM.</summary>
-    private async Task<string> ReportPdfAsync(string title, string month)
+    /// <summary>Rapport mensuel affiché, enregistré sans question dans le dossier RAPPORTS du client. params : { title, month, client, site }.</summary>
+    private async Task<string> ReportPdfAsync(JsonObject p)
     {
-        var path = BackupService.ReportPath(month, title);
+        var title = (string?)p["title"] ?? "rapport";
+        var path = ReportPath(p, title);
         try { await PrintA4Async(path, title, null); }
         catch (Exception) when (File.Exists(path)) { throw new IOException("Le PDF n'a pas pu être remplacé. S'il est ouvert, fermez-le puis recommencez."); }
         return path;
     }
+
+    private static string ReportPath(JsonObject p, string title) =>
+        BackupService.ReportPath((string?)p["month"] ?? "", title, (string?)p["client"] ?? "", (string?)p["site"] ?? "");
 
     /// <summary>Enregistre ou retire la clé PageSpeed. La page sait seulement si une clé est présente.</summary>
     private bool SetPageSpeedKey(string? key)
@@ -369,7 +373,7 @@ public partial class BillingWindow : Window
 
     /// <summary>
     /// Dépose un brouillon dans Gmail. params : { from, fromName, to, subject, text, html,
-    /// invoice?: { title, year, issued }, report?: { title, month } }. La page donne des noms de documents, pas des
+    /// invoice?: { title, year, issued }, report?: { title, month, client, site } }. La page donne des noms de documents, pas des
     /// chemins : seuls les PDF des dossiers du logiciel peuvent être joints. S'il en manque un, rien n'est créé.
     /// </summary>
     private async Task<bool> GmailDraftAsync(JsonObject p)
@@ -384,7 +388,7 @@ public partial class BillingWindow : Window
         }
         if (p["report"] is JsonObject rep)
         {
-            var path = BackupService.ReportPath((string?)rep["month"] ?? "", (string?)rep["title"] ?? "");
+            var path = ReportPath(rep, (string?)rep["title"] ?? "");
             files.Add(File.Exists(path) ? path : throw new FileNotFoundException("NOPDF:rapport"));
         }
         await GmailService.CreateDraftAsync(_repo, new MailDraft((string?)p["from"] ?? "", (string?)p["fromName"] ?? "", (string?)p["to"] ?? "",
@@ -412,8 +416,6 @@ public partial class BillingWindow : Window
     {
         backupDir = BackupService.BackupDir,
         archiveDir = BackupService.ArchiveDir,
-        reportDir = BackupService.ReportDir,
-        reportDefault = BackupService.ReportDir == BackupService.DefaultReportDir,
         maintenanceDir = BackupService.MaintenanceDir,
         pageSpeed = PageSpeedService.HasKey(_repo),
         gmail = GmailService.User(_repo),
@@ -425,7 +427,7 @@ public partial class BillingWindow : Window
     // La page enregistre d'abord ses données (save(true)) avant d'appeler backupNow.
     private string BackupNowRpc() => BackupService.BackupNow(_repo);
 
-    /// <summary>Choix du dossier des sauvegardes, des archives PDF, des rapports ou de la maintenance ; renvoie le nouveau dossier, ou null si annulé.</summary>
+    /// <summary>Choix du dossier des sauvegardes, des archives PDF ou de la maintenance ; renvoie le nouveau dossier, ou null si annulé.</summary>
     private string? ChooseFolder(string? kind)
     {
         var current = BackupService.FolderOf(kind);
@@ -434,7 +436,6 @@ public partial class BillingWindow : Window
             Title = kind switch
             {
                 "archives" => "Dossier des archives PDF",
-                "rapports" => "Dossier des rapports mensuels",
                 "maintenance" => "Dossier « Maintenance des sites »",
                 _ => "Dossier des sauvegardes de la base"
             },

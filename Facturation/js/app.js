@@ -2552,7 +2552,7 @@ ${lines}
     await new Promise((ok) => setTimeout(ok, 150));
     const la = () => { if (!document.contains(paper)) throw new Error("Vous avez changé d'écran pendant la création du PDF. Recommencez."); };
     la();
-    const chemin = await rpc("reportPdf", { title: Rapport.titre(l, rapNom(a), a.site, pris), month: l.mois });
+    const chemin = await rpc("reportPdf", { title: Rapport.titre(l, rapNom(a), a.site, pris), month: l.mois, client: rapNom(a), site: a.site || "" });
     la();
     l.rapportPdf = { chemin, date: todayISO() };
     save(true);
@@ -2704,7 +2704,7 @@ ${lines}
     await rpc("gmailDraft", {
       from: e.email, fromName: e.nom || "", to: getClient(ctx.a.clientId).email, subject: objet, text: message, html: Mails.html(message),
       invoice: d && { title: printTitle(d), year: (d.date || "").slice(0, 4), issued: d.emisLe || "" },
-      report: j.rapport ? { title: l.rapportPdf.chemin.split(/[\\/]/).pop().replace(/\.pdf$/i, ""), month: l.mois } : null
+      report: j.rapport ? { title: l.rapportPdf.chemin.split(/[\\/]/).pop().replace(/\.pdf$/i, ""), month: l.mois, client: rapNom(ctx.a), site: ctx.a.site || "" } : null
     });
     if (!store.suiviMensuel.includes(l)) return; // mail de contrat d'un mois non suivi : rien à noter
     l.brouillons = Object.assign({}, l.brouillons, { [id]: { date: todayISO(), facture: d ? d.id : "" } });
@@ -3293,7 +3293,8 @@ ${lines}
             <div><label for="s_psKey">Clé Google PageSpeed</label><div class="mail-ligne"><input id="s_psKey" type="password" autocomplete="off" spellcheck="false"><button class="btn" id="s_psSave" type="button">Enregistrer la clé</button><button class="btn" id="s_psDel" type="button" hidden>Retirer</button></div>
             <div class="hint"><b id="s_psInfo">…</b> Elle sert à mesurer les sites de vos clients et se crée gratuitement dans Google Cloud : la marche à suivre est dans le manuel. Windows la chiffre pour votre compte ; elle n'est jamais réaffichée ni exportée.</div></div>
             <div class="folder-line"><div><label>Dossier « Maintenance des sites »</label><code id="s_mtDir">…</code></div><button class="btn btn-sm" id="s_mtPick" type="button">Changer…</button><button class="btn btn-sm" id="s_mtDef" type="button">Retirer</button></div>
-            <div class="hint">Les contrôles faits le 5 du mois y sont lus au démarrage, puis toutes les heures. Ils cochent « Mises à jour » et « Surveillance » quand tout est vérifié, et ajoutent la partie « Contrôles techniques » au rapport du mois précédent.</div>` : `
+            <div class="hint">Les contrôles faits le 5 du mois y sont lus au démarrage, puis toutes les heures. Ils cochent « Mises à jour » et « Surveillance » quand tout est vérifié, et ajoutent la partie « Contrôles techniques » au rapport du mois précédent.</div>
+            <div class="hint">Les rapports PDF y sont rangés chez chaque client, dans son dossier <code>RAPPORTS</code>, créé s'il manque. Sans dossier choisi, ils vont dans <code>Documents\\DG-Dev Gestion\\Rapports clients</code>.</div>` : `
             <div class="hint">La mesure des sites et le classement des rapports fonctionnent seulement dans DG-Dev Gestion.</div>`}
           </div></details>
           <details class="panel fold" data-fold="sauvegarde" ${foldsOpen.has("sauvegarde") ? "open" : ""}><summary class="panel-head">Sauvegarde &amp; archives<span class="spacer"></span><span class="fold-btn"></span></summary><div class="panel-body">
@@ -3301,8 +3302,6 @@ ${lines}
             <div class="hint">Clients, devis, factures et avoirs sont enregistrés dans la base de DG-Dev Gestion, avec le suivi du temps. Une copie de cette base est faite <b>automatiquement chaque jour</b> au démarrage (30 dernières gardées) et chaque document émis est <b>archivé en PDF</b>. Par défaut dans <code>Documents\\DG-Dev Gestion</code> ; un nouveau dossier (clé USB, dossier synchronisé OneDrive / Google Drive…) s'applique tout de suite, les fichiers déjà faits restent où ils sont.</div>
             <div class="folder-line"><div><label>Dossier des sauvegardes</label><code id="s_bkDir">…</code></div><button class="btn btn-sm" id="s_bkPick" type="button">Changer…</button><button class="btn btn-sm" id="s_bkDef" type="button">Par défaut</button></div>
             <div class="folder-line"><div><label>Dossier des archives Devis, Factures et Avoirs</label><code id="s_arDir">…</code></div><button class="btn btn-sm" id="s_arPick" type="button">Changer…</button><button class="btn btn-sm" id="s_arDef" type="button">Par défaut</button></div>
-            <div class="folder-line"><div><label>Dossier des rapports mensuels</label><code id="s_raDir">…</code></div><button class="btn btn-sm" id="s_raPick" type="button">Changer…</button><button class="btn btn-sm" id="s_raDef" type="button">Par défaut</button></div>
-            <div class="hint">Rapports mensuels des abonnements : un sous-dossier est créé par mois. Pour retrouver les rapports dans Google Drive, installez Google Drive pour ordinateur, puis choisissez ici un dossier de votre Drive.</div>
             <div class="hint" id="s_bkInfo">…</div>
             <div style="display:flex; gap:8px; flex-wrap:wrap">
               <button class="btn btn-primary" id="s_bkNow" type="button">💾 Sauvegarder maintenant</button>
@@ -3401,7 +3400,7 @@ ${lines}
         $("#s_bkInfo").innerHTML = "Dernière sauvegarde de la base : <b>" + (b.last ? frDate(b.last.slice(0, 10)) + " à " + b.last.slice(11, 16) : "aucune") + "</b>";
         $("#s_bkDir").textContent = b.backupDir; $("#s_arDir").textContent = b.archiveDir;
         $("#s_bkDef").disabled = !!b.backupDefault; $("#s_arDef").disabled = !!b.archiveDefault;
-        $("#s_raDir").textContent = b.reportDir; $("#s_raDef").disabled = !!b.reportDefault; cleUI(b.pageSpeed); gmUI(b.gmail);
+        cleUI(b.pageSpeed); gmUI(b.gmail);
         $("#s_mtDir").textContent = b.maintenanceDir || "Aucun dossier choisi"; $("#s_mtDef").disabled = !b.maintenanceDir;
       }).catch(() => { $("#s_bkInfo").textContent = ""; });
       info();
@@ -3415,14 +3414,12 @@ ${lines}
           return reprendreControles().then((nb) => toast(nb ? nb + (nb > 1 ? " contrôles repris" : " contrôle repris") + " dans le suivi" : "Dossier enregistré : aucun nouveau contrôle à reprendre"));
         }
         if (!dir) return;
-        toast(({ archives: "Archives PDF", rapports: "Rapports" }[kind] || "Sauvegardes") + " : " + dir); info();
+        toast((kind === "archives" ? "Archives PDF" : "Sauvegardes") + " : " + dir); info();
       }).catch((err) => notify("Dossier impossible à utiliser : " + err.message));
       $("#s_bkPick").addEventListener("click", () => pick("backups"));
       $("#s_arPick").addEventListener("click", () => pick("archives"));
-      $("#s_raPick").addEventListener("click", () => pick("rapports"));
       $("#s_mtPick").addEventListener("click", () => pick("maintenance"));
       $("#s_mtDef").addEventListener("click", () => pick("maintenance", true));
-      $("#s_raDef").addEventListener("click", () => pick("rapports", true));
       $("#s_bkDef").addEventListener("click", () => pick("backups", true));
       $("#s_arDef").addEventListener("click", () => pick("archives", true));
     }
