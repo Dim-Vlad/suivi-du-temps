@@ -73,7 +73,7 @@
 
   /* Contenu de la facture du mois, sans numéro ni date : app.js en fait un brouillon, relu puis émis à la main.
      Le total des lignes est toujours égal au montant de facture(). Renvoie null s'il n'y a rien à facturer.
-     echeance = le 5 du mois pour l'abonnement mensuel (payé d'avance), "" pour le délai habituel. */
+     echeance = le 9 du mois pour l'abonnement mensuel (payé d'avance), "" pour le délai habituel. */
   function brouillon(a, l, lignes) {
     const f = facture(a, l, lignes), c = l.cond;
     if (!f.due) return null;
@@ -85,7 +85,7 @@
       out.periodeAu = E.plusJours(E.plusMois(a.debut, k + (annuel ? 12 : 1)), -1);
       if (a.fin && (a.statut === "preavis" || a.statut === "resilie") && a.fin < out.periodeAu) out.periodeAu = a.fin;
       out.objet = annuel ? "Abonnement annuel" + nom : "Abonnement" + nom + " — " + moisNom(l.mois);
-      if (!annuel) out.echeance = l.mois + "-05";
+      if (!annuel) out.echeance = l.mois + "-09";
       const detail = [site, annuel ? "12 mois d'abonnement, " + E.MOIS_ANNUEL + " facturés" : ""].filter(Boolean).join("\n");
       out.lignes.push({ genre: "abonnement", desc: out.objet, detail, qte: annuel ? E.MOIS_ANNUEL : 1, unite: "mois", pu: c.tarif });
     } else {

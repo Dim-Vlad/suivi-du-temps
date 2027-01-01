@@ -76,11 +76,11 @@ test("heures en plus : facturées le mois suivant, au tarif signé", () => {
 
 const total = (b) => b.lignes.reduce((t, x) => t + x.qte * x.pu, 0);
 
-test("brouillon mensuel : abonnement du mois et heures en plus du mois précédent, à payer avant le 5", () => {
+test("brouillon mensuel : abonnement du mois et heures en plus du mois précédent, à payer au plus tard le 9", () => {
   const a = abo({ site: "exemple.fr" }), l1 = lig(a, "2026-12", { heures: 3 }), l2 = lig(a, "2027-01"), all = [l1, l2];
   const b = S.brouillon(a, l2, all);
   assert.equal(b.objet, "Abonnement Gestion — janvier 2027");
-  assert.deepEqual([b.periodeDu, b.periodeAu, b.echeance], ["2027-01-01", "2027-01-31", "2027-01-05"]);
+  assert.deepEqual([b.periodeDu, b.periodeAu, b.echeance], ["2027-01-01", "2027-01-31", "2027-01-09"]);
   assert.deepEqual(b.lignes.map((x) => [x.desc, x.qte, x.unite, x.pu]), [
     ["Abonnement Gestion — janvier 2027", 1, "mois", 59],
     ["Heures supplémentaires — décembre 2026", 2, "h", 30]
